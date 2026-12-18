@@ -486,7 +486,10 @@
 }
 
 .ccb-project-page .inline-title,
-.ccb-project-page:not(.ccb-show-raw-props) .metadata-container {
+.ccb-project-page:not(.ccb-show-raw-props) .metadata-container,
+.ccb-project-page:not(.ccb-show-raw-props) .frontmatter-container,
+.ccb-project-page:not(.ccb-show-raw-props) .markdown-preview-sizer pre.frontmatter,
+.ccb-project-page:not(.ccb-show-raw-props) .markdown-preview-sizer .el-pre:has(> pre.frontmatter) {
   display: none;
 }
 

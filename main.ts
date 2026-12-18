@@ -28,6 +28,7 @@ import {
 	refreshProjectLinks,
 } from "./src/obsidian/projectLinks";
 import { EmojiPickerModal } from "./src/obsidian/emojiPicker";
+import { buildProjectFrontmatterExtension } from "./src/obsidian/projectFrontmatter";
 
 /** Plugin entry point. Owns the lifecycle and wires services to the React tree. */
 export default class CustomCheckboxesPlugin extends Plugin {
@@ -122,6 +123,7 @@ export default class CustomCheckboxesPlugin extends Plugin {
 
 		this.registerEditorExtension(buildTaskEditorExtensions(this.services));
 		this.registerEditorExtension(buildProjectLinkExtension(tasks));
+		this.registerEditorExtension(buildProjectFrontmatterExtension());
 		this.registerMarkdownPostProcessor((el, ctx) =>
 			processProjectLinks(tasks, el, ctx),
 		);

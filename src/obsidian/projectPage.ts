@@ -3,6 +3,8 @@ import { Component, MarkdownView, type TFile, type WorkspaceLeaf } from "obsidia
 import type { AppServices } from "../react/contexts";
 import { mountReact, type MountedRoot } from "../react/mountReact";
 import { ProjectPage, ProjectPageState } from "../react/components/ProjectPage";
+import type { EditorView } from "@codemirror/view";
+import { hideFrontmatter, isFrontmatterHidden } from "./projectFrontmatter";
 
 interface Mount {
 	host: HTMLElement;
@@ -103,6 +105,13 @@ export class ProjectPageManager {
 			"ccb-tab-tasks",
 			"ccb-show-raw-props",
 		);
+		this.syncFrontmatter(entry.view, false);
+	}
+
+	private syncFrontmatter(view: MarkdownView, hidden: boolean): void {
+		const cm = (view.editor as unknown as { cm?: EditorView }).cm;
+		if (!cm || isFrontmatterHidden(cm) === hidden) return;
+		cm.dispatch({ effects: hideFrontmatter.of(hidden) });
 	}
 
 	private schedule(entry: ViewEntry): void {
@@ -118,6 +127,7 @@ export class ProjectPageManager {
 		el.addClass(PAGE_CLASS);
 		el.toggleClass("ccb-tab-tasks", entry.state.tab === "tasks");
 		el.toggleClass("ccb-show-raw-props", entry.state.showRawProperties);
+		this.syncFrontmatter(entry.view, !entry.state.showRawProperties);
 	}
 
 	private slots(view: MarkdownView): { parent: HTMLElement; before: Element | null }[] {
@@ -149,6 +159,7 @@ export class ProjectPageManager {
 	private ensureHosts(entry: ViewEntry): void {
 		const file = entry.view.file;
 		if (!file || file.path !== entry.path) return;
+		this.syncFrontmatter(entry.view, !entry.state.showRawProperties);
 		entry.mounts = entry.mounts.filter((m) => {
 			if (m.host.isConnected) return true;
 			this.unmount(m);
