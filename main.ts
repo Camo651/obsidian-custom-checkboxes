@@ -19,7 +19,7 @@ import { buildTaskEditorExtensions } from "./src/obsidian/taskEditor";
 import { TASK_VIEW_TYPE, TaskSidebarView } from "./src/obsidian/TaskSidebarView";
 import { TaskNoteService } from "./src/tasks/TaskNoteService";
 import { TaskPanelController } from "./src/tasks/TaskPanelController";
-import { childrenText, parseTaskLine, withMarker } from "./src/tasks/taskLine";
+import { childrenText, parseTaskLine } from "./src/tasks/taskLine";
 import { ProjectPickerModal } from "./src/obsidian/pickers";
 import { ProjectPageManager } from "./src/obsidian/projectPage";
 import {
@@ -29,6 +29,12 @@ import {
 } from "./src/obsidian/projectLinks";
 import { EmojiPickerModal } from "./src/obsidian/emojiPicker";
 import { buildProjectFrontmatterExtension } from "./src/obsidian/projectFrontmatter";
+import {
+	buildTaskLinkExtension,
+	processTaskLinks,
+	refreshTaskIcons,
+	TaskLinkClicks,
+} from "./src/obsidian/taskLinks";
 
 /** Plugin entry point. Owns the lifecycle and wires services to the React tree. */
 export default class CustomCheckboxesPlugin extends Plugin {
@@ -124,6 +130,38 @@ export default class CustomCheckboxesPlugin extends Plugin {
 		this.registerEditorExtension(buildTaskEditorExtensions(this.services));
 		this.registerEditorExtension(buildProjectLinkExtension(tasks));
 		this.registerEditorExtension(buildProjectFrontmatterExtension());
+		this.registerEditorExtension(buildTaskLinkExtension(this.services));
+		this.registerMarkdownPostProcessor((el, ctx) =>
+			processTaskLinks(this.services, el, ctx),
+		);
+		const clicks = new TaskLinkClicks(this.services, (id) => {
+			const file = tasks.getFile(id);
+			if (file) void this.app.workspace.getLeaf(false).openFile(file);
+		});
+		this.register(() => clicks.destroy());
+		const capture = { capture: true };
+		this.registerDomEvent(document, "mousedown", clicks.onMouseDown, capture);
+		this.registerDomEvent(document, "mouseup", clicks.onMouseUp, capture);
+		this.registerDomEvent(document, "click", clicks.onClick, capture);
+		this.registerDomEvent(document, "dblclick", clicks.onDblClick, capture);
+		this.registerDomEvent(document, "touchstart", clicks.onTouchStart, {
+			capture: true,
+			passive: true,
+		});
+		this.registerDomEvent(document, "touchend", clicks.onTouchEnd, {
+			capture: true,
+			passive: false,
+		});
+		let iconFrame: number | null = null;
+		this.register(
+			tasks.subscribe(() => {
+				if (iconFrame != null) return;
+				iconFrame = window.requestAnimationFrame(() => {
+					iconFrame = null;
+					refreshTaskIcons(this.services);
+				});
+			}),
+		);
 		this.registerMarkdownPostProcessor((el, ctx) =>
 			processProjectLinks(tasks, el, ctx),
 		);
@@ -274,7 +312,7 @@ export default class CustomCheckboxesPlugin extends Plugin {
 				const line = editor.getLine(i);
 				const id = created.get(line);
 				if (id) {
-					editor.setLine(i, withMarker(line, id));
+					editor.setLine(i, tasks.linkLine(line, id));
 					created.delete(line);
 				}
 			}
@@ -287,7 +325,7 @@ export default class CustomCheckboxesPlugin extends Plugin {
 					const id = created.get(line);
 					if (!id) return line;
 					created.delete(line);
-					return withMarker(line, id);
+					return tasks.linkLine(line, id);
 				})
 				.join("\n"),
 		);

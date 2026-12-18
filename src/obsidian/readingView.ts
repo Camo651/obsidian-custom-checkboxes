@@ -1,7 +1,7 @@
 import { TFile, type MarkdownPostProcessorContext } from "obsidian";
 import type { AppServices } from "../react/contexts";
 import { TASK_LINE_REGEX } from "../types";
-import { parseTaskLine, withMarker } from "../tasks/taskLine";
+import { parseTaskLine } from "../tasks/taskLine";
 import { readReadingChar, swapInputForCheckbox } from "./swapCheckbox";
 
 const IGNORED_CLICK_TARGETS =
@@ -85,7 +85,7 @@ async function openFromReading(
 		const ls = current.split("\n");
 		const i = ls[lineIndex] === text ? lineIndex : ls.indexOf(text);
 		if (i < 0) return current;
-		ls[i] = withMarker(ls[i], id);
+		ls[i] = tasks.linkLine(ls[i], id);
 		return ls.join("\n");
 	});
 	taskPanel.show(id);

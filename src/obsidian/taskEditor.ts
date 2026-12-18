@@ -28,7 +28,6 @@ import {
 	parseTaskLine,
 	type ParsedTaskLine,
 	sortTaskBlock,
-	withMarker,
 } from "../tasks/taskLine";
 
 export const markerWrite = Annotation.define<boolean>();
@@ -325,7 +324,7 @@ async function addMarkerViaVault(
 		const lines = content.split("\n");
 		const i = lines.indexOf(text);
 		if (i < 0) return content;
-		lines[i] = withMarker(lines[i], id);
+		lines[i] = services.tasks.linkLine(lines[i], id);
 		return lines.join("\n");
 	});
 }
@@ -563,7 +562,7 @@ function buildTaskTracker(services: AppServices) {
 					changes: {
 						from: line.from,
 						to: line.to,
-						insert: `${withoutMarker(text, parsed)} ^${id}`,
+						insert: services.tasks.linkLine(withoutMarker(text, parsed), id),
 					},
 					annotations: [
 						markerWrite.of(true),

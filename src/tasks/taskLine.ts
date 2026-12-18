@@ -8,6 +8,11 @@ const MARKER_REGEX = /(^|\s)\^(t-[a-z0-9]{6})\s*$/;
 const ANY_MARKER_SOURCE = "\\s?\\^(t-[a-z0-9]{6})";
 const DATE_NAME_REGEX = /^(\d{4}-\d{2}-\d{2})$/;
 
+export interface TaskLink {
+	target: string;
+	alias: string;
+}
+
 export interface ParsedTaskLine {
 	prefix: string;
 	char: string;
@@ -15,6 +20,43 @@ export interface ParsedTaskLine {
 	id: string | null;
 	markerStart: number | null;
 	markerEnd: number | null;
+	link: TaskLink | null;
+}
+
+const LINK_BODY_REGEX = /^\[\[([^\]|#\n]+)(?:\|([^\]\n]*))?\]\]$/;
+
+let linkResolver: (target: string) => string | null = () => null;
+
+export function setTaskLinkResolver(
+	resolve: (target: string) => string | null,
+): void {
+	linkResolver = resolve;
+}
+
+export function linkBasename(target: string): string {
+	return target.split("/").pop() ?? target;
+}
+
+export function aliasFor(title: string): string {
+	return (
+		plainTitle(title)
+			.replace(/[[\]|]/g, "")
+			.replace(/\s+/g, " ")
+			.trim() || "Task"
+	);
+}
+
+export function taskLinkFor(target: string, title: string): string {
+	return `[[${target}|${aliasFor(title)}]]`;
+}
+
+function parseLinkBody(rest: string): { link: TaskLink; id: string } | null {
+	const m = LINK_BODY_REGEX.exec(rest.trim());
+	if (!m) return null;
+	const target = m[1].trim();
+	const id = linkResolver(target);
+	if (!id) return null;
+	return { link: { target, alias: (m[2] ?? "").trim() || linkBasename(target) }, id };
 }
 
 function stripMarkers(text: string): string {
@@ -34,6 +76,18 @@ export function parseTaskLine(text: string): ParsedTaskLine | null {
 	const mm = MARKER_REGEX.exec(rest);
 	if (!mm) {
 		const loose = new RegExp(ANY_MARKER_SOURCE).exec(rest);
+		const linked = loose ? null : parseLinkBody(rest);
+		if (linked) {
+			return {
+				prefix,
+				char,
+				body: linked.link.alias,
+				id: linked.id,
+				markerStart: null,
+				markerEnd: null,
+				link: linked.link,
+			};
+		}
 		return {
 			prefix,
 			char,
@@ -41,6 +95,7 @@ export function parseTaskLine(text: string): ParsedTaskLine | null {
 			id: loose ? loose[1] : null,
 			markerStart: null,
 			markerEnd: null,
+			link: null,
 		};
 	}
 	return {
@@ -50,6 +105,7 @@ export function parseTaskLine(text: string): ParsedTaskLine | null {
 		id: mm[2],
 		markerStart: restStart + mm.index,
 		markerEnd: text.length,
+		link: null,
 	};
 }
 
@@ -101,9 +157,17 @@ export function withMarker(text: string, id: string): string {
 	return text.replace(/\s+$/, "") + " ^" + id;
 }
 
+export function withTaskLink(text: string, target: string, title: string): string {
+	const parsed = parseTaskLine(text);
+	if (!parsed) return text;
+	const box = `[${parsed.char === "" ? " " : parsed.char}]`;
+	return `${parsed.prefix}${box} ${taskLinkFor(target, title)}`;
+}
+
 export function withBody(text: string, body: string): string {
 	const parsed = parseTaskLine(text);
 	if (!parsed) return text;
+	if (parsed.link) return withTaskLink(text, parsed.link.target, body);
 	const box = `[${parsed.char === "" ? " " : parsed.char}]`;
 	const marker = parsed.id ? ` ^${parsed.id}` : "";
 	return `${parsed.prefix}${box} ${body.trim()}${marker}`;

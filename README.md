@@ -39,8 +39,9 @@ Obsidian recognizes any single character between `[ ]` as a task marker — e.g.
 
 Every checkbox task can have its own note, in the style of TaskNotes, while the task line stays plain text and looks exactly the same.
 
-- **Automatic** — type a task, move off the line, and a note is created in the task notes folder (default `Tasks/`). The line gets a short block ID at the end (`^t-abc123`), hidden in Live Preview and Reading view, that ties the line to its note. Lines nested under the task become the note's body.
-- **The line leads** — the checkbox and the line's text are the source of truth for status and title. The title updates once you leave the line, so deleting text or the whole line never renames the note mid-edit. Deleting the line leaves the note as it is.
+- **Automatic** — type a task, move off the line, and a note is created in the task notes folder (default `Tasks/`). The line's text becomes a link to that note: `- [ ] [[Tasks/Buy plywood|Buy plywood]]`. The checkbox stays on the line and is the task's status.
+- **Task links** — a link to a task note shows as a soft pill. Click it once to open the task in the sidebar, twice to open the note. Links to a task anywhere else (not its own line) show the task's status icon in front. Rich titles (with links or formatting) are kept in the note's `title`; the line shows a plain-text alias.
+- **The line leads** — the checkbox is the source of truth for status. Renaming the task (from the sidebar or the note) updates the link's alias and the note's filename. Deleting the line leaves the note as it is.
 - **Body** — the lines indented under a task are its body. Editing them updates the note, and editing the note's body updates the lines. Fold the task to collapse its body.
 - **Sidebar** — click a task's text to open its fields: status (click, shift-click, right-click or long-press), title, "Scheduled to do on" (moves the task to that day's daily note), "Can't start before" and "Complete by" with a reason each, project, blocked by and blocks, and the body.
 - **Sorted by status** — when a task's status changes, the run of tasks around it re-sorts: done, cancelled, in PR, in progress, important, open, unsure, reschedule, deprioritized, someday, suggested. Subtasks move with their parent and sort among themselves. A blank line ends a run, so anything below one stays where you put it. The order is a setting.
@@ -62,7 +63,7 @@ completeByReason: Guests arrive Jan 1
 project: "[[Bookshelves]]"
 blockedBy:
   - "[[Buy plywood]]"
-source: "[[2026-12-18#^t-abc123]]"
+source: "[[2026-12-18]]"
 dateCreated: 2026-12-18T15:10:00-05:00
 tags:
   - task

@@ -110,16 +110,16 @@ function buildDecorations(
 			if (!project) continue;
 			builder.add(
 				start,
+				end,
+				Decoration.mark({ class: "ccb-project-link", inclusiveStart: true }),
+			);
+			builder.add(
+				start,
 				start,
 				Decoration.widget({
 					widget: new ProjectIconWidget(tasks.projectIcon(project), project.path),
 					side: 1,
 				}),
-			);
-			builder.add(
-				start,
-				end,
-				Decoration.mark({ class: "ccb-project-link" }),
 			);
 		}
 	}

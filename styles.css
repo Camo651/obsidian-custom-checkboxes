@@ -1000,3 +1000,39 @@ select.ccb-project-status-select {
     background: transparent;
   }
 }
+
+.ccb-task-link {
+  background: var(--background-modifier-hover);
+  border-radius: 0.35em;
+  padding: 0.05em 0.3em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.markdown-rendered a.internal-link.ccb-task-link,
+.cm-s-obsidian .ccb-task-link .cm-underline,
+.cm-s-obsidian .ccb-task-link .cm-hmd-internal-link {
+  text-decoration: none;
+}
+
+.ccb-task-link:hover {
+  background: var(--background-modifier-active-hover, var(--background-modifier-hover));
+}
+
+.ccb-task-link-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 0.95em;
+  height: 0.95em;
+  margin-right: 0.25em;
+  vertical-align: -0.12em;
+  color: var(--text-normal);
+}
+
+.ccb-task-link-icon svg {
+  width: 100%;
+  height: 100%;
+}
