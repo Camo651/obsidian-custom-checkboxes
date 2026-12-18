@@ -20,11 +20,10 @@ import { CheckboxIcon } from "./CheckboxIcon";
 import { DatePicker, formatDay, isPast } from "./DatePicker";
 import { plainTitle } from "../../tasks/taskLine";
 import {
-	PROJECT_KINDS,
-	PROJECT_STATUSES,
 	type TaskRef,
 	type TaskSnapshot,
 } from "../../tasks/TaskNoteService";
+import { ProjectChip } from "./ProjectChip";
 import { ProjectPickerModal, TaskPickerModal } from "../../obsidian/pickers";
 
 interface TaskPanelProps {
@@ -57,13 +56,13 @@ const KNOWN_KEYS = new Set([
 	"parent",
 ]);
 
-function asString(v: unknown): string {
+export function asString(v: unknown): string {
 	if (v == null) return "";
 	if (Array.isArray(v)) return v.map(asString).join(", ");
 	return String(v);
 }
 
-function asList(v: unknown): string[] {
+export function asList(v: unknown): string[] {
 	if (Array.isArray(v)) return v.map(asString).filter(Boolean);
 	if (typeof v === "string" && v.trim()) return [v.trim()];
 	return [];
@@ -83,13 +82,13 @@ function formatDateTime(v: unknown): string {
 	});
 }
 
-function linkLabel(link: string): string {
+export function linkLabel(link: string): string {
 	const inner = link.replace(/^\[\[|\]\]$/g, "");
 	const shown = inner.split("|").pop() ?? inner;
 	return shown.split("#")[0].split("/").pop() ?? shown;
 }
 
-function useTasksVersion(): number {
+export function useTasksVersion(): number {
 	const tasks = useTaskNotes();
 	const app = useApp();
 	const [v, setV] = useState(0);
@@ -105,7 +104,7 @@ function useTasksVersion(): number {
 	return v;
 }
 
-function StatusIcon({
+export function StatusIcon({
 	char,
 	onPick,
 	large = false,
@@ -141,7 +140,7 @@ function StatusIcon({
 	);
 }
 
-function Row({
+export function Row({
 	label,
 	hint,
 	children,
@@ -200,7 +199,7 @@ function ReasonField({
 	);
 }
 
-function RenderedText({
+export function RenderedText({
 	markdown,
 	path,
 	component,
@@ -373,7 +372,7 @@ function TaskRow({
 	);
 }
 
-function SectionHead({
+export function SectionHead({
 	title,
 	children,
 }: {
@@ -397,7 +396,6 @@ function TaskView({
 }) {
 	const app = useApp();
 	const tasks = useTaskNotes();
-	const panel = useTaskPanel();
 	const menu = useMenuService();
 	const variantMap = useVariantMap();
 	const id = snap.id;
@@ -517,12 +515,7 @@ function TaskView({
 				<Row label="Project">
 					<span className="ccb-task-inline">
 						{project ? (
-							<span
-								className="ccb-task-chip is-link"
-								onClick={() => panel.showProject(project.path)}
-							>
-								{project.basename}
-							</span>
+							<ProjectChip file={project} />
 						) : projectLink ? (
 							<span className="ccb-task-chip">{linkLabel(projectLink)}</span>
 						) : null}
@@ -643,192 +636,7 @@ function TaskView({
 	);
 }
 
-function ProjectView({
-	file,
-	component,
-}: {
-	file: TFile;
-	component: Component;
-}) {
-	const app = useApp();
-	const tasks = useTaskNotes();
-	const panel = useTaskPanel();
-	const variantMap = useVariantMap();
-	const [showDone, setShowDone] = useState(false);
-	const [draft, setDraft] = useState("");
-	const fm = tasks.projectFields(file);
-	const kind = asString(fm.kind) || "finite";
-	const status = asString(fm.status) || "active";
-	const parent = tasks.resolveLink(fm.parent, file.path);
-	const subs = tasks.subprojects(file);
-	const isDone = (c: string) => variantMap.get(c)?.completed ?? false;
-	const all = tasks.tasksForProject(file).map((t) => ({
-		...tasks.taskRef(t.file, file.path),
-		sched: asString(t.frontmatter.scheduled),
-	}));
-	const open = all
-		.filter((t) => !isDone(t.char))
-		.sort((a, b) => (a.sched || "9999").localeCompare(b.sched || "9999"));
-	const done = all.filter((t) => isDone(t.char));
-	const set = (key: string, value: unknown) =>
-		void tasks.setFrontmatter(file, key, value);
-	const badge = (k: string) => (k === "ongoing" ? "∞" : "◆");
-
-	return (
-		<div className="ccb-task-panel">
-			<div className="ccb-task-header">
-				<span className="ccb-project-badge">{badge(kind)}</span>
-				<div className="ccb-task-title ccb-task-title-view">
-					{file.basename}
-				</div>
-			</div>
-			<div className="ccb-task-fields">
-				<Row label="Status">
-					<select
-						className="dropdown ccb-task-select"
-						value={status}
-						onChange={(e) => set("status", e.target.value)}
-					>
-						{PROJECT_STATUSES.concat(
-							PROJECT_STATUSES.includes(status) ? [] : [status],
-						).map((s) => (
-							<option key={s} value={s}>
-								{s}
-							</option>
-						))}
-					</select>
-				</Row>
-				<Row
-					label="Kind"
-					hint="Finite projects get done. Ongoing ones keep running."
-				>
-					<span className="ccb-seg">
-						{PROJECT_KINDS.map((k) => (
-							<span
-								key={k}
-								className={"ccb-seg-item" + (k === kind ? " is-active" : "")}
-								onClick={() => set("kind", k)}
-							>
-								{k === "finite" ? "Has an end" : "Ongoing"}
-							</span>
-						))}
-					</span>
-				</Row>
-				{kind === "finite" && (
-					<Row label="Complete by">
-						<DatePicker
-							value={asString(fm.completeBy)}
-							placeholder="No deadline"
-							onChange={(d) => set("completeBy", d)}
-						/>
-					</Row>
-				)}
-				<Row label="Part of">
-					<span className="ccb-task-inline">
-						{parent && (
-							<span
-								className="ccb-task-chip is-link"
-								onClick={() => panel.showProject(parent.path)}
-							>
-								{parent.basename}
-							</span>
-						)}
-						<span
-							className="ccb-task-add"
-							onClick={() =>
-								new ProjectPickerModal(app, tasks, file, (p) =>
-									set("parent", tasks.linkTo(p, file.path)),
-								).open()
-							}
-						>
-							{parent ? "Change" : "Add a parent project"}
-						</span>
-						{parent && (
-							<span className="ccb-task-x" onClick={() => set("parent", null)}>
-								×
-							</span>
-						)}
-					</span>
-				</Row>
-			</div>
-
-			{subs.length > 0 && (
-				<>
-					<SectionHead title="Subprojects" />
-					<div className="ccb-task-list">
-						{subs.map((p) => {
-							const count = tasks
-								.tasksForProject(p)
-								.filter((t) => !isDone(tasks.charOf(t.frontmatter))).length;
-							return (
-								<div key={p.path} className="ccb-task-ref">
-									<span className="ccb-project-badge is-small">
-										{badge(asString(tasks.projectFields(p).kind))}
-									</span>
-									<span
-										className="ccb-task-ref-title"
-										onClick={() => panel.showProject(p.path)}
-									>
-										{p.basename}
-									</span>
-									<span className="ccb-task-muted">{count} open</span>
-								</div>
-							);
-						})}
-					</div>
-				</>
-			)}
-
-			<SectionHead title={`Tasks · ${open.length} open`} />
-			<div className="ccb-task-list">
-				{open.map((t) => (
-					<TaskRow
-						key={t.file.path}
-						task={t}
-						sub={t.sched ? formatDay(t.sched) : undefined}
-					/>
-				))}
-				<input
-					className="ccb-task-new"
-					placeholder="+ New task (goes on today's note)"
-					value={draft}
-					onChange={(e) => setDraft(e.target.value)}
-					onKeyDown={(e) => {
-						if (e.key === "Enter" && draft.trim()) {
-							const text = draft;
-							setDraft("");
-							void tasks.addTaskToProject(file, text);
-						}
-					}}
-				/>
-				{done.length > 0 && (
-					<div className="ccb-task-toggle" onClick={() => setShowDone((s) => !s)}>
-						{showDone ? "Hide" : "Show"} {done.length} done
-					</div>
-				)}
-				{showDone && done.map((t) => <TaskRow key={t.file.path} task={t} />)}
-			</div>
-
-			<SectionHead title="Context">
-				<button
-					className="clickable-icon ccb-task-open"
-					onClick={() => void app.workspace.getLeaf(false).openFile(file)}
-				>
-					Open note
-				</button>
-			</SectionHead>
-			<NoteBody
-				file={file}
-				component={component}
-				version={fm}
-				empty="Write the project's context in its note."
-			/>
-		</div>
-	);
-}
-
 export function TaskPanel({ component }: TaskPanelProps) {
-	const app = useApp();
 	const tasks = useTaskNotes();
 	const panel = useTaskPanel();
 	useSettings();
@@ -838,20 +646,9 @@ export function TaskPanel({ component }: TaskPanelProps) {
 	if (!target) {
 		return (
 			<div className="ccb-task-panel ccb-task-placeholder">
-				Click a task's text, or open a project, to see its details here.
+				Click a task's text to see its details here.
 			</div>
 		);
-	}
-	if (target.kind === "project") {
-		const file = app.vault.getAbstractFileByPath(target.path);
-		if (!(file instanceof TFile)) {
-			return (
-				<div className="ccb-task-panel ccb-task-placeholder">
-					That project note is gone.
-				</div>
-			);
-		}
-		return <ProjectView file={file} component={component} />;
 	}
 	const snap = tasks.getTask(target.id);
 	if (!snap) {

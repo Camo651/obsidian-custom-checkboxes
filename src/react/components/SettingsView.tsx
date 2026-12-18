@@ -153,7 +153,7 @@ export function SettingsView() {
 			<h3>Task notes</h3>
 			<SettingItem
 				name="Task notes"
-				desc="Give each checkbox task its own note with fields like scheduled, due, priority and projects. Clicking a task's text opens it in the sidebar."
+				desc="Give each checkbox task its own note with dates, blockers and a project. Clicking a task's text opens it in the sidebar."
 			>
 				<Toggle
 					checked={settings.enableTaskNotes}
@@ -201,6 +201,33 @@ export function SettingsView() {
 					onChange={(e) => {
 						const value = e.target.value;
 						update((s) => ({ ...s, projectsFolder: value }));
+					}}
+				/>
+			</SettingItem>
+
+			<SettingItem
+				name="Sort tasks by status"
+				desc="When a task's status changes, re-sort the run of tasks around it. A blank line ends a run, so lines below one stay put."
+			>
+				<Toggle
+					checked={settings.sortTasksByStatus}
+					onChange={(v) =>
+						update((s) => ({ ...s, sortTasksByStatus: v }))
+					}
+				/>
+			</SettingItem>
+
+			<SettingItem
+				name="Status order"
+				desc="Characters in sort order. A space means open. Statuses not listed sort with open tasks."
+			>
+				<input
+					type="text"
+					value={settings.statusSortOrder}
+					placeholder="x-p/! ?>vs+"
+					onChange={(e) => {
+						const value = e.target.value;
+						update((s) => ({ ...s, statusSortOrder: value }));
 					}}
 				/>
 			</SettingItem>

@@ -95,6 +95,13 @@ export class SettingsStore {
 			projectsFolder:
 				readString(obj.projectsFolder).trim() ||
 				DEFAULT_SETTINGS.projectsFolder,
+			sortTasksByStatus: readBoolean(
+				obj.sortTasksByStatus,
+				DEFAULT_SETTINGS.sortTasksByStatus,
+			),
+			statusSortOrder:
+				readString(obj.statusSortOrder) ||
+				DEFAULT_SETTINGS.statusSortOrder,
 		};
 		return new SettingsStore(merged, persist, debounceMs);
 	}

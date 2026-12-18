@@ -43,8 +43,10 @@ Every checkbox task can have its own note, in the style of TaskNotes, while the 
 - **The line leads** — the checkbox and the line's text are the source of truth for status and title. The title updates once you leave the line, so deleting text or the whole line never renames the note mid-edit. Deleting the line leaves the note as it is.
 - **Body** — the lines indented under a task are its body. Editing them updates the note, and editing the note's body updates the lines. Fold the task to collapse its body.
 - **Sidebar** — click a task's text to open its fields: status (click, shift-click, right-click or long-press), title, "Scheduled to do on" (moves the task to that day's daily note), "Can't start before" and "Complete by" with a reason each, project, blocked by and blocks, and the body.
-- **Projects** — notes in `Projects/` (or with `type: project`) are projects with `status`, `kind` (`finite` or `ongoing`), `parent` and `completeBy`. Opening a project shows its subprojects and tasks in the sidebar, and you can add tasks from there. Tasks written inside a project note belong to it.
-- **Commands** — "Open task panel", "New project", "Show this project in the task panel", "Turn every task in this note into a task note".
+- **Sorted by status** — when a task's status changes, the run of tasks around it re-sorts: done, cancelled, in PR, in progress, important, open, unsure, reschedule, deprioritized, someday, suggested. Subtasks move with their parent and sort among themselves. A blank line ends a run, so anything below one stays where you put it. The order is a setting.
+- **Projects** — notes in `Projects/` (or with `type: project`) are projects with `status`, `icon`, `parent` and `completeBy`. A project note opens as a project page: its icon and title, then an Overview tab (properties above the note's text) and a Tasks tab (every task in the project, grouped by status). Click the icon to pick an emoji. Tasks written inside a project note belong to it.
+- **Project links** — `[[Project]]` links show the project's emoji and a soft highlight, in Live Preview and Reading view.
+- **Commands** — "Open task panel", "New project", "Set this project's icon", "Turn every task in this note into a task note".
 
 Task note frontmatter:
 
@@ -76,3 +78,5 @@ tags:
 | **Default 'checked' character** | What an empty box becomes when short-clicked. Default `x`. |
 | **Enable in Reading view** | Toggle the reading-view post-processor. Restart Obsidian after changing. |
 | **Enable in Live Preview / Source** | Toggle the live-preview integration. Restart Obsidian after changing. |
+| **Sort tasks by status** | Re-sort a run of tasks when one changes status. |
+| **Status order** | The characters in sort order. A space means open. Default `x-p/! ?>vs+`. |

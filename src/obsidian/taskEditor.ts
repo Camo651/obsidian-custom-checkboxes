@@ -6,6 +6,7 @@ import {
 	EditorState,
 	type Extension,
 	RangeSetBuilder,
+	type SelectionRange,
 	type Text,
 	Transaction,
 	type TransactionSpec,
@@ -26,10 +27,12 @@ import {
 	findMarker,
 	parseTaskLine,
 	type ParsedTaskLine,
+	sortTaskBlock,
 	withMarker,
 } from "../tasks/taskLine";
 
 export const markerWrite = Annotation.define<boolean>();
+export const sortWrite = Annotation.define<boolean>();
 
 const IGNORED_CLICK_TARGETS = [
 	".ccb-checkbox",
@@ -220,6 +223,72 @@ const markerCleanup = EditorState.transactionFilter.of(
 	},
 );
 
+function statusChangedLines(tr: Transaction): number[] {
+	const out: number[] = [];
+	tr.changes.iterChanges((fromA, toA, fromB, toB) => {
+		const before = tr.startState.doc.lineAt(fromA);
+		if (toA > before.to) return;
+		const after = tr.newDoc.lineAt(fromB);
+		if (toB > after.to) return;
+		if (before.text.length !== after.text.length) return;
+		const a = parseTaskLine(before.text);
+		const b = parseTaskLine(after.text);
+		if (!a || !b || a.char === b.char) return;
+		const at = a.prefix.length + 1;
+		if (
+			before.text.slice(0, at) !== after.text.slice(0, at) ||
+			before.text.slice(at + 1) !== after.text.slice(at + 1)
+		) {
+			return;
+		}
+		out.push(after.number);
+	});
+	return out;
+}
+
+function buildStatusSorter(services: AppServices): Extension {
+	return EditorState.transactionFilter.of(
+		(tr): TransactionSpec | readonly TransactionSpec[] => {
+			if (!tr.docChanged || tr.annotation(sortWrite)) return tr;
+			const settings = services.settings.getState();
+			if (!settings.sortTasksByStatus) return tr;
+			const changed = statusChangedLines(tr);
+			if (changed.length !== 1) return tr;
+			const doc = tr.newDoc;
+			const lines = doc.toString().split("\n");
+			const sorted = sortTaskBlock(
+				lines,
+				changed[0] - 1,
+				settings.statusSortOrder,
+			);
+			if (!sorted) return tr;
+			const from = doc.line(sorted.start + 1).from;
+			const to = doc.line(sorted.end).to;
+			const insert = sorted.lines.join("\n");
+			const head = tr.newSelection.main.head;
+			let selection: SelectionRange | undefined;
+			if (head >= from && head <= to) {
+				const line = doc.lineAt(head);
+				const target = sorted.moved[line.number - 1 - sorted.start];
+				let pos = from;
+				for (let i = sorted.start; i < target; i++) {
+					pos += sorted.lines[i - sorted.start].length + 1;
+				}
+				selection = EditorSelection.cursor(pos + (head - line.from));
+			}
+			return [
+				tr,
+				{
+					changes: { from, to, insert },
+					sequential: true,
+					annotations: sortWrite.of(true),
+					...(selection ? { selection } : {}),
+				},
+			];
+		},
+	);
+}
+
 function fileOf(view: EditorView): TFile | null {
 	const info = view.state.field(editorInfoField, false);
 	const file = info?.file;
@@ -294,16 +363,19 @@ function buildTaskTracker(services: AppServices) {
 						nextBody.add(update.changes.mapPos(pos, -1));
 					}
 					const doc = update.state.doc;
-					const userEdit = update.transactions.some(
+					const bodyEdit = update.transactions.some(
 						(tr) => tr.docChanged && !tr.annotation(markerWrite),
 					);
+					const userEdit =
+						bodyEdit &&
+						!update.transactions.some((tr) => tr.annotation(sortWrite));
 					let touched = false;
-					if (userEdit) {
+					if (bodyEdit) {
 						update.changes.iterChangedRanges((_fA, _tA, fromB, toB) => {
 							let pos = fromB;
 							while (pos <= toB && pos <= doc.length) {
 								const line = doc.lineAt(pos);
-								next.add(line.from);
+								if (userEdit) next.add(line.from);
 								nextBody.add(line.from);
 								touched = true;
 								pos = line.to + 1;
@@ -560,5 +632,11 @@ function buildTaskTracker(services: AppServices) {
 }
 
 export function buildTaskEditorExtensions(services: AppServices): Extension[] {
-	return [markerHider, markerGuard, markerCleanup, buildTaskTracker(services)];
+	return [
+		markerHider,
+		markerGuard,
+		markerCleanup,
+		buildStatusSorter(services),
+		buildTaskTracker(services),
+	];
 }

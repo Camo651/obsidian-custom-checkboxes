@@ -1,20 +1,13 @@
 type Listener = () => void;
 
-export type PanelTarget =
-	| { kind: "task"; id: string }
-	| { kind: "project"; path: string };
+export interface PanelTarget {
+	kind: "task";
+	id: string;
+}
 
 export interface TaskPanelHost {
 	open(): void;
 	isOpen(): boolean;
-}
-
-function same(a: PanelTarget | null, b: PanelTarget | null): boolean {
-	if (a === b) return true;
-	if (!a || !b || a.kind !== b.kind) return false;
-	return a.kind === "task"
-		? a.id === (b as { id: string }).id
-		: a.path === (b as { path: string }).path;
 }
 
 export class TaskPanelController {
@@ -40,21 +33,12 @@ export class TaskPanelController {
 		this.host?.open();
 	}
 
-	showProject(path: string): void {
-		this.set({ kind: "project", path });
-		this.host?.open();
-	}
-
 	follow(id: string): void {
 		if (this.host?.isOpen()) this.set({ kind: "task", id });
 	}
 
-	followProject(path: string): void {
-		if (this.host?.isOpen()) this.set({ kind: "project", path });
-	}
-
 	set(target: PanelTarget | null): void {
-		if (same(this.current, target)) return;
+		if (this.current?.id === target?.id) return;
 		this.current = target;
 		this.listeners.forEach((l) => l());
 	}

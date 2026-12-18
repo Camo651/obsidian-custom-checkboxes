@@ -1,5 +1,6 @@
 import { MarkdownView, Plugin, TFile } from "obsidian";
 import { Prec } from "@codemirror/state";
+import type { EditorView } from "@codemirror/view";
 import { createElement } from "react";
 
 import { SettingsStore } from "./src/state/SettingsStore";
@@ -20,12 +21,21 @@ import { TaskNoteService } from "./src/tasks/TaskNoteService";
 import { TaskPanelController } from "./src/tasks/TaskPanelController";
 import { childrenText, parseTaskLine, withMarker } from "./src/tasks/taskLine";
 import { ProjectPickerModal } from "./src/obsidian/pickers";
+import { ProjectPageManager } from "./src/obsidian/projectPage";
+import {
+	buildProjectLinkExtension,
+	processProjectLinks,
+	refreshProjectLinks,
+} from "./src/obsidian/projectLinks";
+import { EmojiPickerModal } from "./src/obsidian/emojiPicker";
 
 /** Plugin entry point. Owns the lifecycle and wires services to the React tree. */
 export default class CustomCheckboxesPlugin extends Plugin {
 	private services!: AppServices;
 	private menuRoot: MountedRoot | null = null;
 	private menuHost: HTMLElement | null = null;
+	private projectPages: ProjectPageManager | null = null;
+	private projectIcons = new Map<string, string>();
 
 	async onload() {
 		this.services = await this.buildServices();
@@ -45,6 +55,8 @@ export default class CustomCheckboxesPlugin extends Plugin {
 		this.menuHost?.remove();
 		this.menuHost = null;
 		this.services?.taskPanel.setHost(null);
+		this.projectPages?.destroy();
+		this.projectPages = null;
 	}
 
 	/** Build the singleton service bag consumed by every React tree. */
@@ -53,9 +65,11 @@ export default class CustomCheckboxesPlugin extends Plugin {
 		const settings = SettingsStore.hydrate(raw, async (s) => {
 			await this.saveData(s);
 		});
-		const checkbox = new CheckboxService(this.app);
 		const menu = new MenuService();
 		const tasks = new TaskNoteService(this.app, settings);
+		const checkbox = new CheckboxService(this.app, (lines, index) =>
+			tasks.sortAround(lines, index),
+		);
 		const taskPanel = new TaskPanelController();
 		return { app: this.app, settings, checkbox, menu, tasks, taskPanel };
 	}
@@ -93,6 +107,8 @@ export default class CustomCheckboxesPlugin extends Plugin {
 
 	private registerTaskNotes(): void {
 		const { tasks, taskPanel } = this.services;
+		const pages = new ProjectPageManager(this.services);
+		this.projectPages = pages;
 
 		this.registerView(
 			TASK_VIEW_TYPE,
@@ -105,6 +121,10 @@ export default class CustomCheckboxesPlugin extends Plugin {
 		});
 
 		this.registerEditorExtension(buildTaskEditorExtensions(this.services));
+		this.registerEditorExtension(buildProjectLinkExtension(tasks));
+		this.registerMarkdownPostProcessor((el, ctx) =>
+			processProjectLinks(tasks, el, ctx),
+		);
 
 		this.app.workspace.onLayoutReady(() => {
 			tasks.rebuildIndex();
@@ -126,12 +146,30 @@ export default class CustomCheckboxesPlugin extends Plugin {
 				this.app.vault.on("rename", () => tasks.onRenamed()),
 			);
 			this.registerEvent(
-				this.app.workspace.on("file-open", (file) => {
-					if (file && tasks.isProject(file)) {
-						taskPanel.followProject(file.path);
+				this.app.workspace.on("file-open", () => pages.refreshAll()),
+			);
+			this.registerEvent(
+				this.app.workspace.on("layout-change", () => pages.refreshAll()),
+			);
+			this.registerEvent(
+				this.app.workspace.on("active-leaf-change", () => pages.refreshAll()),
+			);
+			this.registerEvent(
+				this.app.vault.on("rename", () => pages.refreshAll()),
+			);
+			this.registerEvent(
+				this.app.metadataCache.on("changed", (file) => {
+					if (file.extension !== "md" || tasks.isTaskNotePath(file.path)) {
+						return;
 					}
+					pages.refreshAll();
+					this.onProjectMaybeChanged(file);
 				}),
 			);
+			for (const p of tasks.listProjects()) {
+				this.projectIcons.set(p.path, tasks.projectIcon(p));
+			}
+			pages.refreshAll();
 		});
 
 		this.addCommand({
@@ -146,17 +184,20 @@ export default class CustomCheckboxesPlugin extends Plugin {
 			callback: () =>
 				new ProjectPickerModal(this.app, tasks, null, (file) => {
 					void this.app.workspace.getLeaf(false).openFile(file);
-					taskPanel.showProject(file.path);
 				}).open(),
 		});
 
 		this.addCommand({
-			id: "show-project-panel",
-			name: "Show this project in the task panel",
+			id: "set-project-icon",
+			name: "Set this project's icon",
 			checkCallback: (checking) => {
 				const file = this.app.workspace.getActiveFile();
 				if (!file || !tasks.isProject(file)) return false;
-				if (!checking) taskPanel.showProject(file.path);
+				if (!checking) {
+					new EmojiPickerModal(this.app, tasks.projectIcon(file), (emoji) => {
+						void tasks.setProjectIcon(file, emoji);
+					}).open();
+				}
 				return true;
 			},
 		});
@@ -171,6 +212,23 @@ export default class CustomCheckboxesPlugin extends Plugin {
 				if (!checking) void this.convertAllInFile(file);
 				return true;
 			},
+		});
+	}
+
+	private onProjectMaybeChanged(file: TFile): void {
+		const { tasks } = this.services;
+		const icon = tasks.isProject(file) ? tasks.projectIcon(file) : null;
+		const before = this.projectIcons.get(file.path);
+		if (icon === null && before === undefined) return;
+		if (icon === before) return;
+		if (icon === null) this.projectIcons.delete(file.path);
+		else this.projectIcons.set(file.path, icon);
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			const view = leaf.view;
+			if (!(view instanceof MarkdownView)) return;
+			const cm = (view.editor as unknown as { cm?: EditorView }).cm;
+			cm?.dispatch({ effects: refreshProjectLinks.of(null) });
+			if (view.getMode() === "preview") view.previewMode.rerender(true);
 		});
 	}
 

@@ -5,7 +5,11 @@ import { normalizeChar } from "../utils";
 
 /** Reads and writes the bracketed character of a task line at a given {@link IconTarget}. */
 export class CheckboxService {
-	constructor(private app: App) {}
+	constructor(
+		private app: App,
+		private sortLines: (lines: string[], index: number) => string[] = (l) =>
+			l,
+	) {}
 
 	/** Read the current bracketed character from the target, or `null` if it can't be resolved. */
 	async readChar(target: IconTarget): Promise<string | null> {
@@ -58,7 +62,10 @@ export class CheckboxService {
 			charForFile +
 			original.slice(prefixLen + 2);
 		lines[lineIndex] = updated;
-		await this.app.vault.modify(file, lines.join("\n"));
+		await this.app.vault.modify(
+			file,
+			this.sortLines(lines, lineIndex).join("\n"),
+		);
 	}
 
 	/** Resolve a reading-view target to its source file and line index. */

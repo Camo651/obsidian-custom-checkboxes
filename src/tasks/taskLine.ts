@@ -305,3 +305,70 @@ export function isCompletedChar(
 ): boolean {
 	return variants.find((v) => v.character === char)?.completed ?? false;
 }
+
+export const DEFAULT_SORT_ORDER = "x-p/! ?>vs+";
+
+export function statusRank(char: string, order: string): number {
+	const c = char === "" ? " " : char;
+	const i = order.indexOf(c);
+	if (i >= 0) return i;
+	const open = order.indexOf(" ");
+	return open >= 0 ? open : order.length;
+}
+
+function isSiblingTask(line: string | undefined, width: number): boolean {
+	if (line == null || line.trim() === "") return false;
+	return parseTaskLine(line) != null && indentWidth(line) === width;
+}
+
+function isChildLine(line: string | undefined, width: number): boolean {
+	if (line == null || line.trim() === "") return false;
+	return indentWidth(line) > width;
+}
+
+export function taskBlockAround(
+	lines: string[],
+	index: number,
+): { start: number; end: number; items: [number, number][] } | null {
+	const width = indentWidth(lines[index] ?? "");
+	if (!isSiblingTask(lines[index], width)) return null;
+	let start = index;
+	for (let i = index - 1; i >= 0; i--) {
+		if (isSiblingTask(lines[i], width)) start = i;
+		else if (!isChildLine(lines[i], width)) break;
+	}
+	const items: [number, number][] = [];
+	let i = start;
+	while (i < lines.length && isSiblingTask(lines[i], width)) {
+		let j = i + 1;
+		while (j < lines.length && isChildLine(lines[j], width)) j++;
+		items.push([i, j]);
+		i = j;
+	}
+	return { start, end: i, items };
+}
+
+export function sortTaskBlock(
+	lines: string[],
+	index: number,
+	order: string = DEFAULT_SORT_ORDER,
+): { start: number; end: number; lines: string[]; moved: number[] } | null {
+	const block = taskBlockAround(lines, index);
+	if (!block || block.items.length < 2) return null;
+	const ranked = block.items.map((item, k) => ({
+		item,
+		k,
+		rank: statusRank(parseTaskLine(lines[item[0]])?.char ?? "", order),
+	}));
+	const sorted = [...ranked].sort((a, b) => a.rank - b.rank || a.k - b.k);
+	if (sorted.every((s, k) => s.k === k)) return null;
+	const out: string[] = [];
+	const moved: number[] = new Array(block.end - block.start);
+	for (const s of sorted) {
+		for (let l = s.item[0]; l < s.item[1]; l++) {
+			moved[l - block.start] = block.start + out.length;
+			out.push(lines[l]);
+		}
+	}
+	return { start: block.start, end: block.end, lines: out, moved };
+}

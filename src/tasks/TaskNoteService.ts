@@ -19,6 +19,7 @@ import {
 	makeTaskId,
 	normalizeBody,
 	parseTaskLine,
+	sortTaskBlock,
 	statusForChar,
 	titleToFilename,
 	withBody,
@@ -55,8 +56,6 @@ export const PROJECT_STATUSES = [
 	"done",
 	"dropped",
 ];
-
-export const PROJECT_KINDS = ["finite", "ongoing"];
 
 const WIKILINK_REGEX = /^\[\[([^\]#|]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]$/;
 
@@ -617,6 +616,7 @@ export class TaskNoteService {
 	private async rewriteSourceLine(
 		id: string,
 		transform: (text: string) => string,
+		sort = false,
 	): Promise<SourceLocation | null> {
 		const loc = await this.findSource(id);
 		if (!loc) return null;
@@ -626,12 +626,21 @@ export class TaskNoteService {
 				if (parseTaskLine(lines[i])?.id === id) {
 					lines[i] = transform(lines[i]);
 					result = { file: loc.file, line: i, text: lines[i] };
-					return lines;
+					return sort ? this.sortAround(lines, i) : lines;
 				}
 			}
 			return null;
 		});
 		return result;
+	}
+
+	sortAround(lines: string[], index: number): string[] {
+		const s = this.settings.getState();
+		if (!s.sortTasksByStatus) return lines;
+		const sorted = sortTaskBlock(lines, index, s.statusSortOrder);
+		if (!sorted) return lines;
+		lines.splice(sorted.start, sorted.end - sorted.start, ...sorted.lines);
+		return lines;
 	}
 
 	private async syncAfterLineEdit(
@@ -643,7 +652,11 @@ export class TaskNoteService {
 	}
 
 	async setStatusChar(id: string, char: string): Promise<void> {
-		const loc = await this.rewriteSourceLine(id, (t) => withChar(t, char));
+		const loc = await this.rewriteSourceLine(
+			id,
+			(t) => withChar(t, char),
+			true,
+		);
 		if (loc) {
 			await this.syncAfterLineEdit(id, loc);
 			return;
@@ -936,6 +949,22 @@ export class TaskNoteService {
 		};
 	}
 
+	projectIcon(file: TFile): string {
+		const icon = this.app.metadataCache.getFileCache(file)?.frontmatter?.icon;
+		return typeof icon === "string" ? icon.trim() : "";
+	}
+
+	async setProjectIcon(file: TFile, icon: string | null): Promise<void> {
+		await this.setFrontmatter(file, "icon", icon || null);
+	}
+
+	projectForLink(linktext: string, sourcePath: string): TFile | null {
+		const path = linktext.split("|")[0].split("#")[0].trim();
+		if (!path) return null;
+		const file = this.app.metadataCache.getFirstLinkpathDest(path, sourcePath);
+		return file && this.isProject(file) ? file : null;
+	}
+
 	tasksForProject(project: TFile): TaskSnapshot[] {
 		return this.allTasks().filter(
 			(t) => this.resolveLink(t.frontmatter.project, t.file.path) === project,
@@ -962,7 +991,7 @@ export class TaskNoteService {
 
 	async createProject(
 		name: string,
-		fields: { kind?: string; parent?: TFile | null } = {},
+		fields: { parent?: TFile | null; icon?: string } = {},
 	): Promise<TFile> {
 		await this.ensureFolder(this.projectsFolder);
 		const path = this.uniquePath(
@@ -973,8 +1002,8 @@ export class TaskNoteService {
 			"---",
 			"type: project",
 			"status: active",
-			`kind: ${fields.kind ?? "finite"}`,
 		];
+		if (fields.icon) lines.push(`icon: ${yamlString(fields.icon)}`);
 		if (fields.parent) {
 			lines.push(`parent: ${yamlString(this.linkTo(fields.parent, path))}`);
 		}

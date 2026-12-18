@@ -38,6 +38,8 @@ export interface CustomCheckboxesSettings {
 	taskNotesFolder: string;
 	autoCreateTaskNotes: boolean;
 	projectsFolder: string;
+	sortTasksByStatus: boolean;
+	statusSortOrder: string;
 }
 
 /** The duration of a long press to open the menu. */
@@ -75,6 +77,8 @@ export const DEFAULT_SETTINGS: CustomCheckboxesSettings = {
 	taskNotesFolder: "Tasks",
 	autoCreateTaskNotes: true,
 	projectsFolder: "Projects",
+	sortTasksByStatus: true,
+	statusSortOrder: "x-p/! ?>vs+",
 };
 
 /** Matches a task list line:  - [x] something */
