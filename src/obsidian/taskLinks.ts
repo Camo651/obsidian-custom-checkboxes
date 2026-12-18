@@ -18,6 +18,9 @@ import type { AppServices } from "../react/contexts";
 import { DEFAULT_SVG_EMPTY } from "../icons";
 import { sanitizeSvg } from "../utils";
 import { parseTaskLine } from "../tasks/taskLine";
+import { createElement } from "react";
+import { Checkbox } from "../react/components/Checkbox";
+import { mountReact, type MountedRoot } from "../react/mountReact";
 import { refreshProjectLinks } from "./projectLinks";
 
 const WIKILINK = /(!?)\[\[([^\]\n]+?)\]\]/g;
@@ -25,11 +28,55 @@ const TAP_MS = 300;
 const MOVE_PX = 10;
 
 function charFor(services: AppServices, id: string): string {
-	const file = services.tasks.getFile(id);
-	const fm = file
-		? services.app.metadataCache.getFileCache(file)?.frontmatter ?? {}
-		: {};
-	return services.tasks.charOf(fm);
+	return services.tasks.charForId(id);
+}
+
+const roots = new WeakMap<HTMLElement, MountedRoot>();
+
+export function mountTaskCheckbox(services: AppServices, id: string): HTMLElement {
+	const host = createSpan({ cls: "ccb-linked-checkbox" });
+	roots.set(
+		host,
+		mountReact(
+			host,
+			services,
+			createElement(Checkbox, {
+				initialChar: charFor(services, id),
+				target: { kind: "task", id },
+			}),
+		),
+	);
+	return host;
+}
+
+function unmountTaskCheckbox(host: HTMLElement): void {
+	roots.get(host)?.unmount();
+	roots.delete(host);
+}
+
+class LinkedCheckboxWidget extends WidgetType {
+	constructor(
+		private services: AppServices,
+		private id: string,
+	) {
+		super();
+	}
+
+	eq(other: LinkedCheckboxWidget): boolean {
+		return other.id === this.id;
+	}
+
+	toDOM(): HTMLElement {
+		return mountTaskCheckbox(this.services, this.id);
+	}
+
+	destroy(dom: HTMLElement): void {
+		unmountTaskCheckbox(dom);
+	}
+
+	ignoreEvent(): boolean {
+		return true;
+	}
 }
 
 export function fillTaskIcon(
@@ -73,6 +120,30 @@ function isOwnLine(a: HTMLElement): boolean {
 	return first === a;
 }
 
+function ownText(li: HTMLElement): string {
+	let out = "";
+	li.childNodes.forEach((node) => {
+		if (node instanceof HTMLElement) {
+			if (node.matches("ul, ol, .list-bullet, .list-collapse-indicator, .collapse-indicator")) {
+				return;
+			}
+			if (node.matches("p")) {
+				out += ownText(node);
+				return;
+			}
+		}
+		out += node.textContent ?? "";
+	});
+	return out.trim();
+}
+
+function isLinkedLine(a: HTMLElement): HTMLElement | null {
+	const li = a.closest<HTMLElement>("li");
+	if (!li || li.classList.contains("task-list-item")) return null;
+	if (li.querySelector(":scope > input, :scope > p > input")) return null;
+	return ownText(li) === (a.textContent ?? "").trim() ? li : null;
+}
+
 export function processTaskLinks(
 	services: AppServices,
 	el: HTMLElement,
@@ -87,6 +158,12 @@ export function processTaskLinks(
 		if (!id) return;
 		a.dataset.taskId = id;
 		a.addClass("ccb-task-link");
+		const li = isLinkedLine(a);
+		if (li) {
+			li.addClass("task-list-item", "ccb-linked-task");
+			a.before(mountTaskCheckbox(services, id));
+			return;
+		}
 		if (!isOwnLine(a)) a.prepend(makeIcon(services, id));
 	});
 }
@@ -132,15 +209,24 @@ function buildDecorations(
 			if (m[1]) continue;
 			const start = from + m.index;
 			const end = start + m[0].length;
-			if (selection.ranges.some((r) => r.from <= end && r.to >= start)) {
-				continue;
-			}
 			const target = m[2].split("|")[0].split("#")[0].trim();
 			const id = services.tasks.idForTarget(target, sourcePath);
 			if (!id) continue;
 			const line = doc.lineAt(start);
 			const parsed = parseTaskLine(line.text);
 			const own = parsed?.id === id && line.text.trimEnd().endsWith(m[0]);
+			if (own && parsed?.linked) {
+				const bullet = line.from + parsed.prefix.search(/[-*+]/);
+				builder.add(line.from, line.from, Decoration.line({ class: "ccb-linked-task" }));
+				builder.add(
+					bullet,
+					bullet + 1,
+					Decoration.replace({ widget: new LinkedCheckboxWidget(services, id) }),
+				);
+			}
+			if (selection.ranges.some((r) => r.from <= end && r.to >= start)) {
+				continue;
+			}
 			builder.add(
 				start,
 				end,

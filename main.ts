@@ -74,8 +74,13 @@ export default class CustomCheckboxesPlugin extends Plugin {
 		});
 		const menu = new MenuService();
 		const tasks = new TaskNoteService(this.app, settings);
-		const checkbox = new CheckboxService(this.app, (lines, index) =>
-			tasks.sortAround(lines, index),
+		const checkbox = new CheckboxService(
+			this.app,
+			(lines, index) => tasks.sortAround(lines, index),
+			{
+				read: (id) => tasks.charForId(id),
+				write: (id, char) => tasks.setStatusChar(id, char),
+			},
 		);
 		const taskPanel = new TaskPanelController();
 		return { app: this.app, settings, checkbox, menu, tasks, taskPanel };

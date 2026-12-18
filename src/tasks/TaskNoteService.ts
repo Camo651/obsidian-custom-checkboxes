@@ -20,6 +20,7 @@ import {
 	normalizeBody,
 	parseTaskLine,
 	setTaskLinkResolver,
+	setTaskStatusResolver,
 	sortTaskBlock,
 	statusForChar,
 	titleToFilename,
@@ -140,6 +141,17 @@ export class TaskNoteService {
 		private settings: SettingsStore,
 	) {
 		setTaskLinkResolver((target) => this.idForTarget(target));
+		setTaskStatusResolver((id) => this.charForId(id));
+	}
+
+	private statusOverride = new Map<string, string>();
+
+	charForId(id: string): string {
+		const override = this.statusOverride.get(id);
+		if (override != null) return override;
+		const file = this.byId.get(id);
+		if (!file) return "";
+		return this.charOf(this.app.metadataCache.getFileCache(file)?.frontmatter ?? {});
 	}
 
 	idForTarget(target: string, sourcePath = ""): string | null {
@@ -219,6 +231,8 @@ export class TaskNoteService {
 					this.byId.delete(id);
 				}
 			}
+			const changedId = cache.frontmatter?.taskId;
+			if (typeof changedId === "string") this.statusOverride.delete(changedId);
 			this.indexFile(file, cache);
 		}
 		this.notify();
@@ -704,19 +718,26 @@ export class TaskNoteService {
 	}
 
 	async setStatusChar(id: string, char: string): Promise<void> {
-		const loc = await this.rewriteSourceLine(
-			id,
-			(t) => withChar(t, char),
-			true,
-		);
-		if (loc) {
-			await this.syncAfterLineEdit(id, loc);
-			return;
+		const found = await this.findSource(id);
+		const linked = found ? parseTaskLine(found.text)?.linked ?? false : false;
+		if (found && !linked) {
+			const loc = await this.rewriteSourceLine(
+				id,
+				(t) => withChar(t, char),
+				true,
+			);
+			if (loc) {
+				await this.syncAfterLineEdit(id, loc);
+				return;
+			}
 		}
 		const note = this.byId.get(id);
 		if (!note) return;
 		const variants = this.variants();
 		const status = statusForChar(char, variants);
+		this.statusOverride.set(id, char);
+		this.notify();
+		this.selfWrites.add(note.path);
 		await this.app.fileManager.processFrontMatter(note, (front) => {
 			front.status = status;
 			if (isCompletedChar(char, variants)) {
@@ -725,6 +746,15 @@ export class TaskNoteService {
 				delete front.completedDate;
 			}
 		});
+		if (found) {
+			await this.editLines(found.file, (lines) => {
+				const i = lines.findIndex((l) => parseTaskLine(l)?.id === id);
+				if (i < 0) return null;
+				const before = lines.join("\n");
+				const after = this.sortAround(lines, i);
+				return after.join("\n") === before ? null : after;
+			});
+		}
 	}
 
 	async setTitle(id: string, title: string): Promise<void> {

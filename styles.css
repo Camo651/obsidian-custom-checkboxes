@@ -1036,3 +1036,33 @@ select.ccb-project-status-select {
   width: 100%;
   height: 100%;
 }
+
+.ccb-linked-checkbox {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 0.15em;
+}
+
+.markdown-rendered li.ccb-linked-task {
+  list-style: none;
+}
+
+.markdown-rendered li.ccb-linked-task > .list-bullet,
+.markdown-rendered li.ccb-linked-task > p > .list-bullet {
+  display: none;
+}
+
+.markdown-rendered li.ccb-linked-task .ccb-linked-checkbox {
+  margin-right: 0.4em;
+}
+
+.ccb-linked-task .ccb-task-link,
+.ccb-linked-task .ccb-task-link:hover,
+.markdown-rendered .ccb-linked-task a.internal-link.ccb-task-link,
+.cm-s-obsidian .ccb-linked-task .ccb-task-link .cm-hmd-internal-link,
+.cm-s-obsidian .ccb-linked-task .ccb-task-link .cm-underline {
+  background: none;
+  padding: 0;
+  color: inherit;
+  text-decoration: none;
+}

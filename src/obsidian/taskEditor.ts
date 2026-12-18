@@ -5,6 +5,7 @@ import {
 	EditorSelection,
 	EditorState,
 	type Extension,
+	Prec,
 	RangeSetBuilder,
 	type SelectionRange,
 	type Text,
@@ -15,6 +16,7 @@ import {
 	Decoration,
 	type DecorationSet,
 	EditorView,
+	keymap,
 	type PluginValue,
 	ViewPlugin,
 	type ViewUpdate,
@@ -630,8 +632,26 @@ function buildTaskTracker(services: AppServices) {
 	);
 }
 
+function continueLinkedTask(view: EditorView): boolean {
+	const sel = view.state.selection.main;
+	if (!sel.empty) return false;
+	const line = view.state.doc.lineAt(sel.head);
+	if (sel.head !== line.to) return false;
+	const parsed = parseTaskLine(line.text);
+	if (!parsed?.linked) return false;
+	const insert = `\n${parsed.prefix}[ ] `;
+	view.dispatch({
+		changes: { from: sel.head, insert },
+		selection: EditorSelection.cursor(sel.head + insert.length),
+		scrollIntoView: true,
+		userEvent: "input",
+	});
+	return true;
+}
+
 export function buildTaskEditorExtensions(services: AppServices): Extension[] {
 	return [
+		Prec.highest(keymap.of([{ key: "Enter", run: continueLinkedTask }])),
 		markerHider,
 		markerGuard,
 		markerCleanup,

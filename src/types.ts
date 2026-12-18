@@ -101,5 +101,10 @@ export type LiveIconTarget = {
 	iconEl?: HTMLElement;
 }
 
+export type TaskIconTarget = {
+	kind: "task";
+	id: string;
+}
+
 /** A target for a checkbox click. */
-export type IconTarget = ReadingIconTarget | LiveIconTarget;
+export type IconTarget = ReadingIconTarget | LiveIconTarget | TaskIconTarget;

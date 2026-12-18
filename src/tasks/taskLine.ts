@@ -21,6 +21,15 @@ export interface ParsedTaskLine {
 	markerStart: number | null;
 	markerEnd: number | null;
 	link: TaskLink | null;
+	linked: boolean;
+}
+
+const LINKED_LINE_REGEX = /^(\s*[-*+]\s+)(\[\[[^\]\n]+\]\])\s*$/;
+
+let statusResolver: (id: string) => string = () => "";
+
+export function setTaskStatusResolver(resolve: (id: string) => string): void {
+	statusResolver = resolve;
 }
 
 const LINK_BODY_REGEX = /^\[\[([^\]|#\n]+)(?:\|([^\]\n]*))?\]\]$/;
@@ -66,9 +75,26 @@ function stripMarkers(text: string): string {
 		.trim();
 }
 
+function parseLinkedLine(text: string): ParsedTaskLine | null {
+	const m = LINKED_LINE_REGEX.exec(text);
+	if (!m) return null;
+	const linked = parseLinkBody(m[2]);
+	if (!linked) return null;
+	return {
+		prefix: m[1],
+		char: statusResolver(linked.id),
+		body: linked.link.alias,
+		id: linked.id,
+		markerStart: null,
+		markerEnd: null,
+		link: linked.link,
+		linked: true,
+	};
+}
+
 export function parseTaskLine(text: string): ParsedTaskLine | null {
 	const m = TASK_PARTS_REGEX.exec(text);
-	if (!m) return null;
+	if (!m) return parseLinkedLine(text);
 	const prefix = m[1];
 	const char = normalizeChar(m[2]);
 	const rest = m[3] ?? "";
@@ -86,6 +112,7 @@ export function parseTaskLine(text: string): ParsedTaskLine | null {
 				markerStart: null,
 				markerEnd: null,
 				link: linked.link,
+				linked: false,
 			};
 		}
 		return {
@@ -96,6 +123,7 @@ export function parseTaskLine(text: string): ParsedTaskLine | null {
 			markerStart: null,
 			markerEnd: null,
 			link: null,
+			linked: false,
 		};
 	}
 	return {
@@ -106,6 +134,7 @@ export function parseTaskLine(text: string): ParsedTaskLine | null {
 		markerStart: restStart + mm.index,
 		markerEnd: text.length,
 		link: null,
+		linked: false,
 	};
 }
 
@@ -160,22 +189,26 @@ export function withMarker(text: string, id: string): string {
 export function withTaskLink(text: string, target: string, title: string): string {
 	const parsed = parseTaskLine(text);
 	if (!parsed) return text;
-	const box = `[${parsed.char === "" ? " " : parsed.char}]`;
-	return `${parsed.prefix}${box} ${taskLinkFor(target, title)}`;
+	return `${parsed.prefix}${taskLinkFor(target, title)}`;
 }
 
 export function withBody(text: string, body: string): string {
 	const parsed = parseTaskLine(text);
 	if (!parsed) return text;
-	if (parsed.link) return withTaskLink(text, parsed.link.target, body);
+	if (parsed.linked && parsed.link) {
+		return withTaskLink(text, parsed.link.target, body);
+	}
 	const box = `[${parsed.char === "" ? " " : parsed.char}]`;
+	if (parsed.link) {
+		return `${parsed.prefix}${box} ${taskLinkFor(parsed.link.target, body)}`;
+	}
 	const marker = parsed.id ? ` ^${parsed.id}` : "";
 	return `${parsed.prefix}${box} ${body.trim()}${marker}`;
 }
 
 export function withChar(text: string, char: string): string {
 	const parsed = parseTaskLine(text);
-	if (!parsed) return text;
+	if (!parsed || parsed.linked) return text;
 	const at = parsed.prefix.length + 1;
 	const c = char === "" ? " " : char;
 	return text.slice(0, at) + c + text.slice(at + 1);
