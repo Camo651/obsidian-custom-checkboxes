@@ -92,6 +92,9 @@ export class SettingsStore {
 				obj.autoCreateTaskNotes,
 				DEFAULT_SETTINGS.autoCreateTaskNotes,
 			),
+			projectsFolder:
+				readString(obj.projectsFolder).trim() ||
+				DEFAULT_SETTINGS.projectsFolder,
 		};
 		return new SettingsStore(merged, persist, debounceMs);
 	}

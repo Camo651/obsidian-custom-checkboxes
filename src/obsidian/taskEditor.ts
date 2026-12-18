@@ -1,10 +1,12 @@
 import { editorInfoField, editorLivePreviewField, TFile } from "obsidian";
 import {
 	Annotation,
+	type ChangeSpec,
 	EditorSelection,
 	EditorState,
 	type Extension,
 	RangeSetBuilder,
+	type Text,
 	Transaction,
 	type TransactionSpec,
 } from "@codemirror/state";
@@ -18,13 +20,16 @@ import {
 } from "@codemirror/view";
 import type { AppServices } from "../react/contexts";
 import {
+	ancestorTaskLines,
+	childrenText,
+	cleanMarkers,
 	findMarker,
 	parseTaskLine,
 	type ParsedTaskLine,
 	withMarker,
 } from "../tasks/taskLine";
 
-const markerWrite = Annotation.define<boolean>();
+export const markerWrite = Annotation.define<boolean>();
 
 const IGNORED_CLICK_TARGETS = [
 	".ccb-checkbox",
@@ -116,7 +121,8 @@ const markerGuard = EditorState.transactionFilter.of(
 		const parsed = parseTaskLine(line.text);
 		if (!parsed || parsed.markerStart == null) return tr;
 		const ms = line.from + parsed.markerStart;
-		if (toA <= ms) return tr;
+		const bare = doc.sliceString(ms, ms + 1) === "^";
+		if (toA < ms || (toA === ms && !(bare && fromA === toA))) return tr;
 
 		const bodyStart = Math.min(ms, line.from + parsed.prefix.length + 4);
 		let from = fromA;
@@ -132,13 +138,85 @@ const markerGuard = EditorState.transactionFilter.of(
 		}
 		if (from === to && text === "") return [];
 
+		const insert = bare && from === ms && text !== "" ? text + " " : text;
 		const userEvent = tr.annotation(Transaction.userEvent);
 		return {
-			changes: { from, to, insert: text },
+			changes: { from, to, insert },
 			selection: EditorSelection.cursor(from + text.length),
 			scrollIntoView: true,
 			...(userEvent ? { userEvent } : {}),
 		};
+	},
+);
+
+function touchedLines(doc: Text, tr: Transaction): number[] {
+	const out = new Set<number>();
+	tr.changes.iterChangedRanges((_fA, _tA, fromB, toB) => {
+		let pos = fromB;
+		while (pos <= toB && pos <= doc.length) {
+			const line = doc.lineAt(pos);
+			out.add(line.number);
+			pos = line.to + 1;
+		}
+	});
+	return Array.from(out);
+}
+
+function minimalChange(
+	from: number,
+	before: string,
+	after: string,
+): ChangeSpec {
+	let start = 0;
+	while (
+		start < before.length &&
+		start < after.length &&
+		before[start] === after[start]
+	) {
+		start++;
+	}
+	let endB = before.length;
+	let endA = after.length;
+	while (endB > start && endA > start && before[endB - 1] === after[endA - 1]) {
+		endB--;
+		endA--;
+	}
+	return {
+		from: from + start,
+		to: from + endB,
+		insert: after.slice(start, endA),
+	};
+}
+
+const markerCleanup = EditorState.transactionFilter.of(
+	(tr): TransactionSpec | readonly TransactionSpec[] => {
+		if (!tr.docChanged || tr.annotation(markerWrite)) return tr;
+		if (
+			!tr.isUserEvent("input") &&
+			!tr.isUserEvent("delete") &&
+			!tr.isUserEvent("move")
+		) {
+			return tr;
+		}
+		const doc = tr.newDoc;
+		const fixes: ChangeSpec[] = [];
+		for (const n of touchedLines(doc, tr)) {
+			const line = doc.line(n);
+			if (!line.text.includes("^t-")) continue;
+			const clean = cleanMarkers(line.text);
+			if (clean !== line.text) {
+				fixes.push(minimalChange(line.from, line.text, clean));
+			}
+		}
+		if (fixes.length === 0) return tr;
+		return [
+			tr,
+			{
+				changes: fixes,
+				sequential: true,
+				annotations: markerWrite.of(true),
+			},
+		];
 	},
 );
 
@@ -183,11 +261,25 @@ async function addMarkerViaVault(
 	});
 }
 
+function docLines(view: EditorView): string[] {
+	return view.state.doc.toString().split("\n");
+}
+
+function withoutMarker(text: string, parsed: ParsedTaskLine): string {
+	if (parsed.markerStart != null) {
+		return text.slice(0, parsed.markerStart).replace(/\s+$/, "");
+	}
+	return text.replace(/\s?\^t-[a-z0-9]{6}/g, "").replace(/\s+$/, "");
+}
+
 function buildTaskTracker(services: AppServices) {
 	return ViewPlugin.fromClass(
 		class implements PluginValue {
 			private dirty = new Set<number>();
+			private bodyDirty = new Set<number>();
+			private bodyTimer: number | null = null;
 			private lastFollowed: string | null = null;
+			private editingId: string | null = null;
 
 			constructor(private view: EditorView) {}
 
@@ -197,35 +289,50 @@ function buildTaskTracker(services: AppServices) {
 					for (const pos of this.dirty) {
 						next.add(update.changes.mapPos(pos, -1));
 					}
+					const nextBody = new Set<number>();
+					for (const pos of this.bodyDirty) {
+						nextBody.add(update.changes.mapPos(pos, -1));
+					}
 					const doc = update.state.doc;
-					const isOwn = update.transactions.some((tr) =>
-						tr.annotation(markerWrite),
+					const userEdit = update.transactions.some(
+						(tr) => tr.docChanged && !tr.annotation(markerWrite),
 					);
-					if (!isOwn) {
-						update.changes.iterChangedRanges(
-							(_fA, _tA, fromB, toB) => {
-								let pos = fromB;
-								while (pos <= toB && pos <= doc.length) {
-									const line = doc.lineAt(pos);
-									next.add(line.from);
-									pos = line.to + 1;
-								}
-							},
-						);
+					let touched = false;
+					if (userEdit) {
+						update.changes.iterChangedRanges((_fA, _tA, fromB, toB) => {
+							let pos = fromB;
+							while (pos <= toB && pos <= doc.length) {
+								const line = doc.lineAt(pos);
+								next.add(line.from);
+								nextBody.add(line.from);
+								touched = true;
+								pos = line.to + 1;
+							}
+						});
 					}
 					this.dirty = next;
+					this.bodyDirty = nextBody;
+					if (touched) this.scheduleBodySync();
 				}
 				if (update.docChanged || update.selectionSet) {
+					this.trackEditing();
 					this.flush(false);
-				}
-				if (update.selectionSet || update.docChanged) {
 					this.followCursor();
 				}
 			}
 
 			destroy(): void {
+				if (this.bodyTimer != null) window.clearTimeout(this.bodyTimer);
+				this.syncBodies();
+				const prevEditing = this.editingId;
+				services.tasks.setEditing(prevEditing, null);
 				const file = fileOf(this.view);
+				if (prevEditing && file) {
+					const text = this.lineTextFor(prevEditing);
+					void services.tasks.syncLine(file, prevEditing, text ?? undefined);
+				}
 				if (!file || !this.canCreate()) return;
+				const lines = docLines(this.view);
 				const doc = this.view.state.doc;
 				for (const pos of this.dirty) {
 					if (pos > doc.length) continue;
@@ -233,8 +340,9 @@ function buildTaskTracker(services: AppServices) {
 					const parsed = parseTaskLine(line.text);
 					if (!parsed || parsed.id || !parsed.body) continue;
 					const text = line.text;
+					const body = childrenText(lines, line.number - 1);
 					void services.tasks
-						.createNote(file, text, parsed.body, parsed.char)
+						.createNote(file, text, parsed.body, parsed.char, body)
 						.then((id) => {
 							if (id) return addMarkerViaVault(services, file, text, id);
 						});
@@ -242,9 +350,83 @@ function buildTaskTracker(services: AppServices) {
 				this.dirty.clear();
 			}
 
+			private lineTextFor(id: string): string | null {
+				const doc = this.view.state.doc;
+				for (let n = 1; n <= doc.lines; n++) {
+					const text = doc.line(n).text;
+					if (parseTaskLine(text)?.id === id) return text;
+				}
+				return null;
+			}
+
 			private canCreate(): boolean {
 				const s = services.settings.getState();
 				return s.enableTaskNotes && s.autoCreateTaskNotes;
+			}
+
+			private trackEditing(): void {
+				const state = this.view.state;
+				const line = state.doc.lineAt(state.selection.main.head);
+				const parsed = parseTaskLine(line.text);
+				if (
+					parsed?.markerStart != null &&
+					line.text[parsed.markerStart] === "^"
+				) {
+					const at = line.from + parsed.markerStart;
+					queueMicrotask(() => {
+						if (this.view.state.doc.sliceString(at, at + 1) !== "^") return;
+						this.view.dispatch({
+							changes: { from: at, insert: " " },
+							annotations: [
+								markerWrite.of(true),
+								Transaction.addToHistory.of(false),
+							],
+						});
+					});
+				}
+				const id = parsed?.id ?? null;
+				if (id === this.editingId) return;
+				const prev = this.editingId;
+				this.editingId = id;
+				services.tasks.setEditing(prev, id);
+				const file = fileOf(this.view);
+				if (!prev || !file) return;
+				const text = this.lineTextFor(prev);
+				if (text != null) void services.tasks.syncLine(file, prev, text);
+			}
+
+			private scheduleBodySync(): void {
+				if (this.bodyTimer != null) window.clearTimeout(this.bodyTimer);
+				this.bodyTimer = window.setTimeout(() => {
+					this.bodyTimer = null;
+					this.syncBodies();
+				}, 700);
+			}
+
+			private syncBodies(): void {
+				if (this.bodyDirty.size === 0) return;
+				if (!services.settings.getState().enableTaskNotes) {
+					this.bodyDirty.clear();
+					return;
+				}
+				const doc = this.view.state.doc;
+				const lines = docLines(this.view);
+				const ids = new Map<string, number>();
+				for (const pos of this.bodyDirty) {
+					if (pos > doc.length) continue;
+					const index = doc.lineAt(pos).number - 1;
+					for (const a of ancestorTaskLines(lines, index)) {
+						const id = parseTaskLine(lines[a])?.id;
+						if (id && !ids.has(id)) ids.set(id, a);
+					}
+				}
+				this.bodyDirty.clear();
+				for (const [id, index] of ids) {
+					void services.tasks.setBodyFromLine(
+						id,
+						childrenText(lines, index),
+					);
+				}
 			}
 
 			flush(all: boolean): void {
@@ -287,11 +469,17 @@ function buildTaskTracker(services: AppServices) {
 				if (!file || services.tasks.isTaskNotePath(file.path)) {
 					return null;
 				}
+				const doc = this.view.state.doc;
+				const lines = docLines(this.view);
+				const index = doc.lineAt(Math.min(pos, doc.length)).number - 1;
+				const body =
+					lines[index] === text ? childrenText(lines, index) : "";
 				const id = await services.tasks.createNote(
 					file,
 					text,
 					parsed.body,
 					parsed.char,
+					body,
 				);
 				if (!id) return null;
 				const line = findLineByText(this.view, text, pos);
@@ -299,14 +487,11 @@ function buildTaskTracker(services: AppServices) {
 					await addMarkerViaVault(services, file, text, id);
 					return id;
 				}
-				const base = text
-					.slice(0, parsed.markerStart ?? text.length)
-					.replace(/\s+$/, "");
 				this.view.dispatch({
 					changes: {
-						from: line.from + base.length,
+						from: line.from,
 						to: line.to,
-						insert: ` ^${id}`,
+						insert: `${withoutMarker(text, parsed)} ^${id}`,
 					},
 					annotations: [
 						markerWrite.of(true),
@@ -349,7 +534,12 @@ function buildTaskTracker(services: AppServices) {
 				click(event: MouseEvent, view: EditorView) {
 					if (!services.settings.getState().enableTaskNotes) return false;
 					if (event.button !== 0) return false;
-					if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) {
+					if (
+						event.shiftKey ||
+						event.metaKey ||
+						event.ctrlKey ||
+						event.altKey
+					) {
 						return false;
 					}
 					const target = event.target;
@@ -370,5 +560,5 @@ function buildTaskTracker(services: AppServices) {
 }
 
 export function buildTaskEditorExtensions(services: AppServices): Extension[] {
-	return [markerHider, markerGuard, buildTaskTracker(services)];
+	return [markerHider, markerGuard, markerCleanup, buildTaskTracker(services)];
 }

@@ -37,6 +37,7 @@ export interface CustomCheckboxesSettings {
 	enableTaskNotes: boolean;
 	taskNotesFolder: string;
 	autoCreateTaskNotes: boolean;
+	projectsFolder: string;
 }
 
 /** The duration of a long press to open the menu. */
@@ -73,6 +74,7 @@ export const DEFAULT_SETTINGS: CustomCheckboxesSettings = {
 	enableTaskNotes: true,
 	taskNotesFolder: "Tasks",
 	autoCreateTaskNotes: true,
+	projectsFolder: "Projects",
 };
 
 /** Matches a task list line:  - [x] something */

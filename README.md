@@ -39,10 +39,12 @@ Obsidian recognizes any single character between `[ ]` as a task marker — e.g.
 
 Every checkbox task can have its own note, in the style of TaskNotes, while the task line stays plain text and looks exactly the same.
 
-- **Automatic** — type a task, move off the line, and a note is created in the task notes folder (default `Tasks/`). The line gets a short block ID at the end (`^t-abc123`), which stays hidden in Live Preview and Reading view and keeps the line linked to its note.
-- **Sidebar** — click a task's text to open its fields in the right sidebar: status, priority, scheduled and due dates, projects, contexts, where it came from, and the note's own text. Edits there write back to the note, and status and title edits also update the task line.
-- **The line leads** — the checkbox character and the line's text are the source of truth for status and title. Checking a box, editing the text or moving the line to another note updates the task note (`status`, `title`, `source`, `scheduled` when it moves between daily notes, `completedDate`).
-- **Commands** — "Open task panel" and "Turn every task in this note into a task note".
+- **Automatic** — type a task, move off the line, and a note is created in the task notes folder (default `Tasks/`). The line gets a short block ID at the end (`^t-abc123`), hidden in Live Preview and Reading view, that ties the line to its note. Lines nested under the task become the note's body.
+- **The line leads** — the checkbox and the line's text are the source of truth for status and title. The title updates once you leave the line, so deleting text or the whole line never renames the note mid-edit. Deleting the line leaves the note as it is.
+- **Body** — the lines indented under a task are its body. Editing them updates the note, and editing the note's body updates the lines. Fold the task to collapse its body.
+- **Sidebar** — click a task's text to open its fields: status (click, shift-click, right-click or long-press), title, "Scheduled to do on" (moves the task to that day's daily note), "Can't start before" and "Complete by" with a reason each, project, blocked by and blocks, and the body.
+- **Projects** — notes in `Projects/` (or with `type: project`) are projects with `status`, `kind` (`finite` or `ongoing`), `parent` and `completeBy`. Opening a project shows its subprojects and tasks in the sidebar, and you can add tasks from there. Tasks written inside a project note belong to it.
+- **Commands** — "Open task panel", "New project", "Show this project in the task panel", "Turn every task in this note into a task note".
 
 Task note frontmatter:
 
@@ -50,11 +52,14 @@ Task note frontmatter:
 taskId: t-abc123
 title: "Review [the PR](https://example.com)"
 status: open
-priority: none
 scheduled: 2026-12-18
-due:
-projects: []
-contexts: []
+notBefore: 2026-12-19
+notBeforeReason: Waiting on the wood delivery
+completeBy: 2026-12-31
+completeByReason: Guests arrive Jan 1
+project: "[[Bookshelves]]"
+blockedBy:
+  - "[[Buy plywood]]"
 source: "[[2026-12-18#^t-abc123]]"
 dateCreated: 2026-12-18T15:10:00-05:00
 tags:

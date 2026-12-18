@@ -18,7 +18,8 @@ import { buildTaskEditorExtensions } from "./src/obsidian/taskEditor";
 import { TASK_VIEW_TYPE, TaskSidebarView } from "./src/obsidian/TaskSidebarView";
 import { TaskNoteService } from "./src/tasks/TaskNoteService";
 import { TaskPanelController } from "./src/tasks/TaskPanelController";
-import { parseTaskLine, withMarker } from "./src/tasks/taskLine";
+import { childrenText, parseTaskLine, withMarker } from "./src/tasks/taskLine";
+import { ProjectPickerModal } from "./src/obsidian/pickers";
 
 /** Plugin entry point. Owns the lifecycle and wires services to the React tree. */
 export default class CustomCheckboxesPlugin extends Plugin {
@@ -124,12 +125,40 @@ export default class CustomCheckboxesPlugin extends Plugin {
 			this.registerEvent(
 				this.app.vault.on("rename", () => tasks.onRenamed()),
 			);
+			this.registerEvent(
+				this.app.workspace.on("file-open", (file) => {
+					if (file && tasks.isProject(file)) {
+						taskPanel.followProject(file.path);
+					}
+				}),
+			);
 		});
 
 		this.addCommand({
 			id: "open-task-panel",
 			name: "Open task panel",
 			callback: () => void this.revealTaskView(),
+		});
+
+		this.addCommand({
+			id: "new-project",
+			name: "New project",
+			callback: () =>
+				new ProjectPickerModal(this.app, tasks, null, (file) => {
+					void this.app.workspace.getLeaf(false).openFile(file);
+					taskPanel.showProject(file.path);
+				}).open(),
+		});
+
+		this.addCommand({
+			id: "show-project-panel",
+			name: "Show this project in the task panel",
+			checkCallback: (checking) => {
+				const file = this.app.workspace.getActiveFile();
+				if (!file || !tasks.isProject(file)) return false;
+				if (!checking) taskPanel.showProject(file.path);
+				return true;
+			},
 		});
 
 		this.addCommand({
@@ -161,12 +190,20 @@ export default class CustomCheckboxesPlugin extends Plugin {
 		const { tasks } = this.services;
 		const content = await this.app.vault.read(file);
 		const created = new Map<string, string>();
-		for (const text of content.split("\n")) {
+		const all = content.split("\n");
+		for (let i = 0; i < all.length; i++) {
+			const text = all[i];
 			const parsed = parseTaskLine(text);
 			if (!parsed || parsed.id || !parsed.body || created.has(text)) {
 				continue;
 			}
-			const id = await tasks.createNote(file, text, parsed.body, parsed.char);
+			const id = await tasks.createNote(
+				file,
+				text,
+				parsed.body,
+				parsed.char,
+				childrenText(all, i),
+			);
 			if (id) created.set(text, id);
 		}
 		if (created.size === 0) return;

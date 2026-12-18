@@ -4,7 +4,8 @@ import { normalizeChar } from "../utils";
 export const TASK_ID_PREFIX = "t-";
 
 const TASK_PARTS_REGEX = /^(\s*[-*+]\s+(?:\[\d+\]\s+)?)\[(.)\](?:\s(.*))?$/;
-const MARKER_REGEX = /(\s)\^(t-[a-z0-9]{4,})\s*$/;
+const MARKER_REGEX = /(^|\s)\^(t-[a-z0-9]{6})\s*$/;
+const ANY_MARKER_SOURCE = "\\s?\\^(t-[a-z0-9]{6})";
 const DATE_NAME_REGEX = /^(\d{4}-\d{2}-\d{2})$/;
 
 export interface ParsedTaskLine {
@@ -16,6 +17,13 @@ export interface ParsedTaskLine {
 	markerEnd: number | null;
 }
 
+function stripMarkers(text: string): string {
+	return text
+		.replace(new RegExp(ANY_MARKER_SOURCE, "g"), "")
+		.replace(/\s+/g, " ")
+		.trim();
+}
+
 export function parseTaskLine(text: string): ParsedTaskLine | null {
 	const m = TASK_PARTS_REGEX.exec(text);
 	if (!m) return null;
@@ -25,11 +33,12 @@ export function parseTaskLine(text: string): ParsedTaskLine | null {
 	const restStart = text.length - rest.length;
 	const mm = MARKER_REGEX.exec(rest);
 	if (!mm) {
+		const loose = new RegExp(ANY_MARKER_SOURCE).exec(rest);
 		return {
 			prefix,
 			char,
-			body: rest.trim(),
-			id: null,
+			body: stripMarkers(rest),
+			id: loose ? loose[1] : null,
 			markerStart: null,
 			markerEnd: null,
 		};
@@ -37,7 +46,7 @@ export function parseTaskLine(text: string): ParsedTaskLine | null {
 	return {
 		prefix,
 		char,
-		body: rest.slice(0, mm.index).trim(),
+		body: stripMarkers(rest.slice(0, mm.index)),
 		id: mm[2],
 		markerStart: restStart + mm.index,
 		markerEnd: text.length,
@@ -52,6 +61,40 @@ export function findMarker(
 		return null;
 	}
 	return { id: parsed.id, start: parsed.markerStart, end: text.length };
+}
+
+export function markerTokens(
+	text: string,
+): { id: string; start: number; end: number }[] {
+	const out: { id: string; start: number; end: number }[] = [];
+	const re = new RegExp(ANY_MARKER_SOURCE, "g");
+	let m: RegExpExecArray | null;
+	while ((m = re.exec(text))) {
+		out.push({ id: m[1], start: m.index, end: m.index + m[0].length });
+	}
+	return out;
+}
+
+export function cleanMarkers(text: string): string {
+	const tokens = markerTokens(text);
+	if (tokens.length === 0) return text;
+	const parsed = parseTaskLine(text);
+	const atEnd = parsed?.markerStart != null;
+	if (parsed && atEnd && tokens.length === 1) {
+		const at = parsed.markerStart ?? 0;
+		return text[at] === "^" ? `${text.slice(0, at)} ${text.slice(at)}` : text;
+	}
+	let stripped = text;
+	for (let i = tokens.length - 1; i >= 0; i--) {
+		const t = tokens[i];
+		stripped = stripped.slice(0, t.start) + stripped.slice(t.end);
+	}
+	stripped = stripped.replace(/\s+$/, "");
+	if (!parsed || !parsed.body) {
+		return /^\s*[-*+]$/.test(stripped) ? stripped + " " : stripped;
+	}
+	const keep = atEnd ? tokens[tokens.length - 1].id : tokens[0].id;
+	return `${stripped} ^${keep}`;
 }
 
 export function withMarker(text: string, id: string): string {
@@ -84,7 +127,7 @@ export function makeTaskId(exists: (id: string) => boolean): string {
 }
 
 export function plainTitle(body: string): string {
-	return body
+	return stripMarkers(body)
 		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
 		.replace(/\[\[([^\]|]*)\|([^\]]*)\]\]/g, "$2")
 		.replace(/\[\[([^\]]*)\]\]/g, (_, target: string) =>
@@ -112,6 +155,107 @@ export function titleToFilename(body: string, maxLength = 80): string {
 export function dateFromNoteName(basename: string): string | null {
 	const m = DATE_NAME_REGEX.exec(basename);
 	return m ? m[1] : null;
+}
+
+export function indentWidth(text: string): number {
+	let w = 0;
+	for (const c of text) {
+		if (c === " ") w += 1;
+		else if (c === "\t") w += 4;
+		else break;
+	}
+	return w;
+}
+
+export function leadingWhitespace(text: string): string {
+	return /^\s*/.exec(text)?.[0] ?? "";
+}
+
+export function childEnd(lines: string[], index: number): number {
+	const base = indentWidth(lines[index]);
+	let lastContent = index;
+	for (let i = index + 1; i < lines.length; i++) {
+		const line = lines[i];
+		if (line.trim() === "") continue;
+		if (indentWidth(line) <= base) break;
+		lastContent = i;
+	}
+	return lastContent + 1;
+}
+
+export function dedent(lines: string[]): string[] {
+	const content = lines.filter((l) => l.trim() !== "");
+	if (content.length === 0) return [];
+	let common = leadingWhitespace(content[0]);
+	for (const l of content) {
+		const ws = leadingWhitespace(l);
+		let k = 0;
+		while (k < common.length && k < ws.length && common[k] === ws[k]) k++;
+		common = common.slice(0, k);
+	}
+	return lines.map((l) =>
+		l.trim() === ""
+			? ""
+			: l.startsWith(common)
+			? l.slice(common.length)
+			: l.trimStart(),
+	);
+}
+
+export function childrenText(lines: string[], index: number): string {
+	const end = childEnd(lines, index);
+	return dedent(lines.slice(index + 1, end)).join("\n");
+}
+
+export function childIndent(lines: string[], index: number): string {
+	const end = childEnd(lines, index);
+	for (let i = index + 1; i < end; i++) {
+		if (lines[i].trim() !== "") return leadingWhitespace(lines[i]);
+	}
+	const own = leadingWhitespace(lines[index]);
+	const unit = own.includes(" ") && !own.includes("\t") ? "    " : "\t";
+	return own + unit;
+}
+
+export function indentBody(body: string, indent: string): string[] {
+	const trimmed = body.replace(/^(\s*\n)+/, "").replace(/\s+$/, "");
+	if (!trimmed) return [];
+	return trimmed
+		.split("\n")
+		.map((l) => (l.trim() === "" ? "" : indent + l));
+}
+
+export function normalizeBody(body: string): string {
+	return body
+		.split("\n")
+		.map((l) => l.replace(/\s+$/, ""))
+		.join("\n")
+		.replace(/^(\s*\n)+/, "")
+		.replace(/\s+$/, "");
+}
+
+export function ancestorTaskLines(lines: string[], index: number): number[] {
+	const out: number[] = [];
+	if (lines[index] == null) return out;
+	let width = lines[index].trim() === "" ? Infinity : indentWidth(lines[index]);
+	if (width === Infinity) {
+		for (let i = index - 1; i >= 0; i--) {
+			if (lines[i].trim() !== "") {
+				width = indentWidth(lines[i]) + 1;
+				break;
+			}
+		}
+	}
+	for (let i = index - 1; i >= 0 && width > 0; i--) {
+		const line = lines[i];
+		if (line.trim() === "") continue;
+		const w = indentWidth(line);
+		if (w < width) {
+			if (parseTaskLine(line)) out.push(i);
+			width = w;
+		}
+	}
+	return out;
 }
 
 function slug(name: string): string {

@@ -190,6 +190,21 @@ export function SettingsView() {
 				/>
 			</SettingItem>
 
+			<SettingItem
+				name="Projects folder"
+				desc="Notes in this folder (or with type: project) are projects. Reload Obsidian after changing it."
+			>
+				<input
+					type="text"
+					value={settings.projectsFolder}
+					placeholder="Projects"
+					onChange={(e) => {
+						const value = e.target.value;
+						update((s) => ({ ...s, projectsFolder: value }));
+					}}
+				/>
+			</SettingItem>
+
 			<h3>Variants</h3>
 			<p className="setting-item-description">
 				Configure each character that can appear inside [ ]. Each
