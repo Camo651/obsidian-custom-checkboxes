@@ -21,6 +21,7 @@ import {
 	parseTaskLine,
 	setTaskLinkResolver,
 	setTaskStatusResolver,
+	setTaskTitleResolver,
 	sortTaskBlock,
 	statusForChar,
 	titleToFilename,
@@ -142,6 +143,7 @@ export class TaskNoteService {
 	) {
 		setTaskLinkResolver((target) => this.idForTarget(target));
 		setTaskStatusResolver((id) => this.charForId(id));
+		setTaskTitleResolver((id) => this.titleForId(id));
 	}
 
 	private statusOverride = new Map<string, string>();
@@ -164,19 +166,32 @@ export class TaskNoteService {
 	}
 
 	linkTarget(file: TFile): string {
-		return file.path.replace(/\.md$/, "");
+		return this.app.metadataCache.fileToLinktext(file, "", true);
+	}
+
+	titleForId(id: string): string {
+		const file = this.byId.get(id);
+		if (!file) return "";
+		const title = this.app.metadataCache.getFileCache(file)?.frontmatter?.title;
+		return typeof title === "string" && title.trim() ? title : file.basename;
+	}
+
+	linkingFiles(note: TFile): TFile[] {
+		const out: TFile[] = [];
+		const links = this.app.metadataCache.resolvedLinks;
+		for (const [path, targets] of Object.entries(links)) {
+			if (!targets[note.path] || this.isTaskNotePath(path)) continue;
+			const f = this.app.vault.getAbstractFileByPath(path);
+			if (f instanceof TFile) out.push(f);
+		}
+		return out;
 	}
 
 	linkLine(text: string, id: string): string {
 		const file = this.byId.get(id);
 		const parsed = parseTaskLine(text);
 		if (!file || !parsed) return text;
-		const title = this.app.metadataCache.getFileCache(file)?.frontmatter?.title;
-		return withTaskLink(
-			text,
-			this.linkTarget(file),
-			typeof title === "string" && title ? title : parsed.body,
-		);
+		return withTaskLink(text, this.linkTarget(file));
 	}
 
 	get enabled(): boolean {
@@ -347,15 +362,6 @@ export class TaskNoteService {
 		return this.app.metadataCache.getFirstLinkpathDest(target, from);
 	}
 
-	private sourceLink(source: TFile, notePath: string): string {
-		const linktext = this.app.metadataCache.fileToLinktext(
-			source,
-			notePath,
-			true,
-		);
-		return `[[${linktext}]]`;
-	}
-
 	private uniquePath(folder: string, base: string, current?: TFile): string {
 		let n = 1;
 		for (;;) {
@@ -423,7 +429,6 @@ export class TaskNoteService {
 			`scheduled: ${scheduled ?? ""}`,
 			`project: ${project ? yamlString(project) : ""}`,
 			"blockedBy: []",
-			`source: ${yamlString(this.sourceLink(source, path))}`,
 			`dateCreated: ${localIsoNow(now)}`,
 		];
 		if (isCompletedChar(char, variants)) {
@@ -454,8 +459,8 @@ export class TaskNoteService {
 				file,
 				parsed.id,
 				source,
-				this.isEditing(parsed.id) ? "" : parsed.body,
-				parsed.char,
+				this.isEditing(parsed.id) || parsed.linked ? "" : parsed.body,
+				parsed.linked ? null : parsed.char,
 			);
 		}
 	}
@@ -468,7 +473,13 @@ export class TaskNoteService {
 		for (const line of lines) {
 			const parsed = parseTaskLine(line);
 			if (parsed?.id === id) {
-				await this.syncNote(file, id, source, parsed.body, parsed.char);
+				await this.syncNote(
+					file,
+					id,
+					source,
+					parsed.linked ? "" : parsed.body,
+					parsed.linked ? null : parsed.char,
+				);
 				return;
 			}
 		}
@@ -479,33 +490,35 @@ export class TaskNoteService {
 		id: string,
 		source: TFile,
 		body: string,
-		char: string,
+		char: string | null,
 	): Promise<void> {
 		const variants = this.variants();
 		const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
-		const status = statusForChar(char, variants);
-		const link = this.sourceLink(source, file.path);
 		const newDate = dateFromNoteName(source.basename);
-		const oldSource = this.resolveLink(fm.source, file.path);
-		const oldDate = oldSource ? dateFromNoteName(oldSource.basename) : null;
-		const completed = isCompletedChar(char, variants);
 
 		const patch: Record<string, unknown> = {};
 		const removals: string[] = [];
 		if (body && fm.title !== body && aliasFor(String(fm.title ?? "")) !== body) {
 			patch.title = body;
 		}
-		if (fm.status !== status) patch.status = status;
-		if (fm.source !== link) patch.source = link;
-		if (
-			newDate &&
-			fm.scheduled !== newDate &&
-			(!fm.scheduled || fm.scheduled === oldDate)
-		) {
-			patch.scheduled = newDate;
+		if (char != null) {
+			const status = statusForChar(char, variants);
+			const completed = isCompletedChar(char, variants);
+			if (fm.status !== status) patch.status = status;
+			if (completed && !fm.completedDate) patch.completedDate = localDate();
+			if (!completed && fm.completedDate) removals.push("completedDate");
 		}
-		if (completed && !fm.completedDate) patch.completedDate = localDate();
-		if (!completed && fm.completedDate) removals.push("completedDate");
+		if ("source" in fm) removals.push("source");
+		if (newDate && fm.scheduled !== newDate) {
+			const old = typeof fm.scheduled === "string" ? fm.scheduled : "";
+			const oldNote = old
+				? this.app.vault.getAbstractFileByPath(this.dailyNotePath(old))
+				: null;
+			const stillThere =
+				oldNote instanceof TFile &&
+				!!this.app.metadataCache.resolvedLinks[oldNote.path]?.[file.path];
+			if (!old || !stillThere) patch.scheduled = newDate;
+		}
 
 		if (Object.keys(patch).length || removals.length) {
 			this.selfWrites.add(file.path);
@@ -523,56 +536,51 @@ export class TaskNoteService {
 		if (current === base || current.startsWith(`${base} (`)) return;
 		const path = this.uniquePath(this.folder, base, file);
 		if (path === file.path) return;
-		const oldTarget = this.linkTarget(file);
-		const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
-		const source = this.resolveLink(fm?.source, file.path);
+		const oldTargets = [this.linkTarget(file), file.path.replace(/\.md$/, "")];
+		const sources = this.linkingFiles(file);
 		await this.app.fileManager.renameFile(file, path);
 		const newTarget = this.linkTarget(file);
-		if (!source || oldTarget === newTarget) return;
-		await this.editLines(source, (lines) => {
-			let changed = false;
-			const out = lines.map((line) => {
-				const next = line
-					.split(`[[${oldTarget}|`)
-					.join(`[[${newTarget}|`)
-					.split(`[[${oldTarget}]]`)
-					.join(`[[${newTarget}]]`);
-				if (next !== line) changed = true;
-				return next;
+		for (const source of sources) {
+			await this.editLines(source, (lines) => {
+				let changed = false;
+				const out = lines.map((line) => {
+					let next = line;
+					for (const old of oldTargets) {
+						if (old === newTarget) continue;
+						next = next
+							.split(`[[${old}|`)
+							.join(`[[${newTarget}|`)
+							.split(`[[${old}]]`)
+							.join(`[[${newTarget}]]`);
+					}
+					if (next !== line) changed = true;
+					return next;
+				});
+				return changed ? out : null;
 			});
-			return changed ? out : null;
-		});
+		}
 	}
 
 	async findSource(id: string): Promise<SourceLocation | null> {
 		const note = this.byId.get(id);
+		if (!note) return null;
+		const fm = this.app.metadataCache.getFileCache(note)?.frontmatter;
 		const candidates: TFile[] = [];
-		if (note) {
-			const fm = this.app.metadataCache.getFileCache(note)?.frontmatter;
-			const hinted = this.resolveLink(fm?.source, note.path);
-			if (hinted) candidates.push(hinted);
+		const daily = typeof fm?.scheduled === "string" && fm.scheduled
+			? this.app.vault.getAbstractFileByPath(this.dailyNotePath(fm.scheduled))
+			: null;
+		if (daily instanceof TFile) candidates.push(daily);
+		for (const f of this.linkingFiles(note)) {
+			if (!candidates.includes(f)) candidates.push(f);
 		}
-		const needles = [`^${id}`, note ? `[[${this.linkTarget(note)}` : null].filter(
-			(n): n is string => !!n,
-		);
-		const scan = async (file: TFile): Promise<SourceLocation | null> => {
+		for (const file of candidates) {
 			const content = await this.readLive(file);
-			if (!needles.some((n) => content.includes(n))) return null;
 			const lines = content.split("\n");
 			for (let i = 0; i < lines.length; i++) {
-				const parsed = parseTaskLine(lines[i]);
-				if (parsed?.id === id) return { file, line: i, text: lines[i] };
+				if (parseTaskLine(lines[i])?.id === id) {
+					return { file, line: i, text: lines[i] };
+				}
 			}
-			return null;
-		};
-		for (const f of candidates) {
-			const hit = await scan(f);
-			if (hit) return hit;
-		}
-		for (const f of this.app.vault.getMarkdownFiles()) {
-			if (this.isTaskNotePath(f.path) || candidates.includes(f)) continue;
-			const hit = await scan(f);
-			if (hit) return hit;
 		}
 		return null;
 	}
@@ -760,17 +768,22 @@ export class TaskNoteService {
 	async setTitle(id: string, title: string): Promise<void> {
 		const clean = title.replace(/\s*\n\s*/g, " ").trim();
 		if (!clean) return;
-		const loc = await this.rewriteSourceLine(id, (t) => withBody(t, clean));
-		if (loc) {
-			await this.syncAfterLineEdit(id, loc);
-			return;
+		const found = await this.findSource(id);
+		if (found && !parseTaskLine(found.text)?.link) {
+			const loc = await this.rewriteSourceLine(id, (t) => withBody(t, clean));
+			if (loc) {
+				await this.syncAfterLineEdit(id, loc);
+				return;
+			}
 		}
 		const note = this.byId.get(id);
 		if (!note) return;
+		this.selfWrites.add(note.path);
 		await this.app.fileManager.processFrontMatter(note, (front) => {
 			front.title = clean;
 		});
 		await this.maybeRename(note, clean);
+		this.notify();
 	}
 
 	async setField(id: string, key: string, value: unknown): Promise<void> {

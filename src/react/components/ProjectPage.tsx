@@ -1,23 +1,17 @@
-import {
-	type ReactNode,
-	useEffect,
-	useRef,
-	useState,
-	useSyncExternalStore,
-} from "react";
-import { type Component, setIcon, type TFile } from "obsidian";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { type Component, type TFile } from "obsidian";
 import { useApp, useTaskNotes, useTaskPanel } from "../contexts";
 import { useSettings, useVariantMap } from "../hooks/useSettings";
 import { CheckboxIcon } from "./CheckboxIcon";
 import { DatePicker, formatDay, isPast } from "./DatePicker";
 import {
 	asString,
-	linkLabel,
 	RenderedText,
 	StatusIcon,
 	useTasksVersion,
 } from "./TaskPanel";
 import { ProjectChip, ProjectIcon } from "./ProjectChip";
+import { Icon, Prop } from "./Props";
 import { plainTitle } from "../../tasks/taskLine";
 import {
 	PROJECT_STATUSES,
@@ -71,14 +65,6 @@ function groupRank(char: string): number {
 	const c = char === "" ? " " : char;
 	const i = GROUP_ORDER.indexOf(c);
 	return i >= 0 ? i : GROUP_ORDER.indexOf(" ") + 0.5;
-}
-
-function Icon({ name, className }: { name: string; className?: string }) {
-	const ref = useRef<HTMLSpanElement | null>(null);
-	useEffect(() => {
-		if (ref.current) setIcon(ref.current, name);
-	}, [name]);
-	return <span ref={ref} className={"ccb-icon " + (className ?? "")} />;
 }
 
 function PageTitle({ file }: { file: TFile }) {
@@ -160,18 +146,6 @@ function Tabs({
 	);
 }
 
-function Prop({ label, icon, children }: { label: string; icon: string; children: ReactNode }) {
-	return (
-		<div className="ccb-project-prop">
-			<div className="ccb-project-prop-label">
-				<Icon name={icon} />
-				<span>{label}</span>
-			</div>
-			<div className="ccb-project-prop-value">{children}</div>
-		</div>
-	);
-}
-
 function Overview({
 	file,
 	state,
@@ -235,7 +209,7 @@ function Overview({
 						className="ccb-task-add"
 						onClick={() =>
 							new ProjectPickerModal(app, tasks, file, (p) =>
-								set("parent", tasks.linkTo(p, file.path)),
+								set("parent", p ? tasks.linkTo(p, file.path) : null),
 							).open()
 						}
 					>
@@ -302,7 +276,7 @@ function Overview({
 	);
 }
 
-function TaskLine({ snap, projectPath }: { snap: TaskSnapshot; projectPath: string }) {
+function TaskLine({ snap }: { snap: TaskSnapshot }) {
 	const tasks = useTaskNotes();
 	const panel = useTaskPanel();
 	const variantMap = useVariantMap();
@@ -312,13 +286,11 @@ function TaskLine({ snap, projectPath }: { snap: TaskSnapshot; projectPath: stri
 	const closed = variantMap.get(char)?.completed ?? false;
 	const scheduled = asString(fm.scheduled);
 	const completeBy = asString(fm.completeBy) || asString(fm.due);
-	const source = asString(fm.source);
 	const blocked =
 		!closed &&
 		tasks
 			.blockersOf(id)
 			.some((b) => !(variantMap.get(b.char)?.completed ?? false));
-	const sourceLabel = source ? linkLabel(source) : "";
 	return (
 		<div
 			className={"ccb-project-task" + (closed ? " is-closed" : "")}
@@ -354,11 +326,6 @@ function TaskLine({ snap, projectPath }: { snap: TaskSnapshot; projectPath: stri
 					>
 						<Icon name="flag" />
 						{formatDay(completeBy)}
-					</span>
-				)}
-				{sourceLabel && sourceLabel !== projectPath && sourceLabel !== scheduled && (
-					<span className="ccb-project-meta is-source" title="Lives in">
-						{sourceLabel}
 					</span>
 				)}
 			</span>
@@ -445,7 +412,7 @@ function TasksTab({ file, all }: { file: TFile; all: TaskSnapshot[] }) {
 								.slice()
 								.sort(byDate)
 								.map((t) => (
-									<TaskLine key={t.file.path} snap={t} projectPath={file.basename} />
+									<TaskLine key={t.file.path} snap={t} />
 								))}
 					</div>
 				);

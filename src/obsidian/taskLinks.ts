@@ -17,7 +17,7 @@ import {
 import type { AppServices } from "../react/contexts";
 import { DEFAULT_SVG_EMPTY } from "../icons";
 import { sanitizeSvg } from "../utils";
-import { parseTaskLine } from "../tasks/taskLine";
+import { parseTaskLine, plainTitle } from "../tasks/taskLine";
 import { createElement } from "react";
 import { Checkbox } from "../react/components/Checkbox";
 import { mountReact, type MountedRoot } from "../react/mountReact";
@@ -52,31 +52,6 @@ export function mountTaskCheckbox(services: AppServices, id: string): HTMLElemen
 function unmountTaskCheckbox(host: HTMLElement): void {
 	roots.get(host)?.unmount();
 	roots.delete(host);
-}
-
-class LinkedCheckboxWidget extends WidgetType {
-	constructor(
-		private services: AppServices,
-		private id: string,
-	) {
-		super();
-	}
-
-	eq(other: LinkedCheckboxWidget): boolean {
-		return other.id === this.id;
-	}
-
-	toDOM(): HTMLElement {
-		return mountTaskCheckbox(this.services, this.id);
-	}
-
-	destroy(dom: HTMLElement): void {
-		unmountTaskCheckbox(dom);
-	}
-
-	ignoreEvent(): boolean {
-		return true;
-	}
 }
 
 export function fillTaskIcon(
@@ -158,48 +133,110 @@ export function processTaskLinks(
 		if (!id) return;
 		a.dataset.taskId = id;
 		a.addClass("ccb-task-link");
+		const shown = (a.textContent ?? "").trim();
+		const plainLink =
+			shown === target || shown === target.split("/").pop() || shown === href;
+		const title = titleFor(services, id);
 		const li = isLinkedLine(a);
+		if (plainLink) a.setText(title);
 		if (li) {
 			li.addClass("task-list-item", "ccb-linked-task");
-			a.before(mountTaskCheckbox(services, id));
+			const pill = createSpan({ cls: "ccb-linked-pill" });
+			a.replaceWith(pill);
+			a.addClass("ccb-linked-title");
+			pill.append(mountTaskCheckbox(services, id), a);
 			return;
 		}
+		a.addClass("ccb-task-pill");
 		if (!isOwnLine(a)) a.prepend(makeIcon(services, id));
 	});
 }
 
-class TaskIconWidget extends WidgetType {
+function titleFor(services: AppServices, id: string): string {
+	return plainTitle(services.tasks.titleForId(id)) || "Task";
+}
+
+class TaskPillWidget extends WidgetType {
 	constructor(
 		private services: AppServices,
 		private id: string,
+		private title: string,
 		private char: string,
 	) {
 		super();
 	}
 
-	eq(other: TaskIconWidget): boolean {
-		return other.id === this.id && other.char === this.char;
+	eq(other: TaskPillWidget): boolean {
+		return (
+			other.id === this.id &&
+			other.title === this.title &&
+			other.char === this.char
+		);
 	}
 
 	toDOM(): HTMLElement {
-		return makeIcon(this.services, this.id);
+		const pill = createSpan({ cls: "ccb-task-link ccb-task-pill" });
+		pill.dataset.taskId = this.id;
+		pill.append(makeIcon(this.services, this.id));
+		pill.createSpan({ cls: "ccb-task-pill-title", text: this.title });
+		return pill;
 	}
 
 	ignoreEvent(): boolean {
-		return false;
+		return true;
 	}
+}
+
+class LinkedLineWidget extends WidgetType {
+	constructor(
+		private services: AppServices,
+		private id: string,
+		private title: string,
+	) {
+		super();
+	}
+
+	eq(other: LinkedLineWidget): boolean {
+		return other.id === this.id && other.title === this.title;
+	}
+
+	toDOM(): HTMLElement {
+		const pill = createSpan({ cls: "ccb-linked-pill" });
+		pill.append(mountTaskCheckbox(this.services, this.id));
+		const title = pill.createSpan({
+			cls: "ccb-task-link ccb-linked-title",
+			text: this.title,
+		});
+		title.dataset.taskId = this.id;
+		return pill;
+	}
+
+	destroy(dom: HTMLElement): void {
+		const host = dom.querySelector<HTMLElement>(".ccb-linked-checkbox");
+		if (host) unmountTaskCheckbox(host);
+	}
+
+	ignoreEvent(): boolean {
+		return true;
+	}
+}
+
+interface TaskDecorations {
+	all: DecorationSet;
+	atomic: DecorationSet;
 }
 
 function buildDecorations(
 	view: EditorView,
 	services: AppServices,
-): DecorationSet {
+): TaskDecorations {
 	const builder = new RangeSetBuilder<Decoration>();
-	if (!services.settings.getState().enableTaskNotes) return builder.finish();
-	if (!view.state.field(editorLivePreviewField, false)) return builder.finish();
+	const atomic = new RangeSetBuilder<Decoration>();
+	const empty = { all: Decoration.none, atomic: Decoration.none };
+	if (!services.settings.getState().enableTaskNotes) return empty;
+	if (!view.state.field(editorLivePreviewField, false)) return empty;
 	const file = view.state.field(editorInfoField, false)?.file;
 	const sourcePath = file instanceof TFile ? file.path : "";
-	const selection = view.state.selection;
 	const doc = view.state.doc;
 	for (const { from, to } of view.visibleRanges) {
 		const text = doc.sliceString(from, to);
@@ -214,50 +251,46 @@ function buildDecorations(
 			if (!id) continue;
 			const line = doc.lineAt(start);
 			const parsed = parseTaskLine(line.text);
-			const own = parsed?.id === id && line.text.trimEnd().endsWith(m[0]);
-			if (own && parsed?.linked) {
+			const title = titleFor(services, id);
+			if (parsed?.linked && parsed.id === id) {
 				const bullet = line.from + parsed.prefix.search(/[-*+]/);
+				const deco = Decoration.replace({
+					widget: new LinkedLineWidget(services, id, title),
+				});
 				builder.add(line.from, line.from, Decoration.line({ class: "ccb-linked-task" }));
-				builder.add(
-					bullet,
-					bullet + 1,
-					Decoration.replace({ widget: new LinkedCheckboxWidget(services, id) }),
-				);
-			}
-			if (selection.ranges.some((r) => r.from <= end && r.to >= start)) {
+				builder.add(bullet, end, deco);
+				atomic.add(bullet, end, deco);
 				continue;
 			}
-			builder.add(
-				start,
-				end,
-				Decoration.mark({
-					class: "ccb-task-link",
-					attributes: { "data-task-id": id },
-					inclusiveStart: true,
-				}),
-			);
-			if (!own) {
-				builder.add(
-					start,
-					start,
-					Decoration.widget({
-						widget: new TaskIconWidget(services, id, charFor(services, id)),
-						side: 1,
-					}),
-				);
-			}
+			const deco = Decoration.replace({
+				widget: new TaskPillWidget(services, id, title, charFor(services, id)),
+			});
+			builder.add(start, end, deco);
+			atomic.add(start, end, deco);
 		}
 	}
-	return builder.finish();
+	return { all: builder.finish(), atomic: atomic.finish() };
 }
 
 export function buildTaskLinkExtension(services: AppServices): Extension {
-	return ViewPlugin.fromClass(
+	const plugin = ViewPlugin.fromClass(
 		class implements PluginValue {
 			decorations: DecorationSet;
+			atomic: DecorationSet;
+			private frame: number | null = null;
+			private unsubscribe: () => void;
 
-			constructor(view: EditorView) {
-				this.decorations = buildDecorations(view, services);
+			constructor(private view: EditorView) {
+				const built = buildDecorations(view, services);
+				this.decorations = built.all;
+				this.atomic = built.atomic;
+				this.unsubscribe = services.tasks.subscribe(() => {
+					if (this.frame != null) return;
+					this.frame = window.requestAnimationFrame(() => {
+						this.frame = null;
+						this.view.dispatch({ effects: refreshProjectLinks.of(null) });
+					});
+				});
 			}
 
 			update(update: ViewUpdate) {
@@ -272,12 +305,25 @@ export function buildTaskLinkExtension(services: AppServices): Extension {
 					update.startState.field(editorLivePreviewField, false) !==
 						update.state.field(editorLivePreviewField, false)
 				) {
-					this.decorations = buildDecorations(update.view, services);
+					const built = buildDecorations(update.view, services);
+					this.decorations = built.all;
+					this.atomic = built.atomic;
 				}
+			}
+
+			destroy(): void {
+				this.unsubscribe();
+				if (this.frame != null) window.cancelAnimationFrame(this.frame);
 			}
 		},
 		{ decorations: (v) => v.decorations },
 	);
+	return [
+		plugin,
+		EditorView.atomicRanges.of(
+			(view) => view.plugin(plugin)?.atomic ?? Decoration.none,
+		),
+	];
 }
 
 export class TaskLinkClicks {

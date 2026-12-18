@@ -27,6 +27,11 @@ export interface ParsedTaskLine {
 const LINKED_LINE_REGEX = /^(\s*[-*+]\s+)(\[\[[^\]\n]+\]\])\s*$/;
 
 let statusResolver: (id: string) => string = () => "";
+let titleResolver: (id: string) => string = () => "";
+
+export function setTaskTitleResolver(resolve: (id: string) => string): void {
+	titleResolver = resolve;
+}
 
 export function setTaskStatusResolver(resolve: (id: string) => string): void {
 	statusResolver = resolve;
@@ -55,8 +60,8 @@ export function aliasFor(title: string): string {
 	);
 }
 
-export function taskLinkFor(target: string, title: string): string {
-	return `[[${target}|${aliasFor(title)}]]`;
+export function taskLinkFor(target: string): string {
+	return `[[${target}]]`;
 }
 
 function parseLinkBody(rest: string): { link: TaskLink; id: string } | null {
@@ -83,7 +88,7 @@ function parseLinkedLine(text: string): ParsedTaskLine | null {
 	return {
 		prefix: m[1],
 		char: statusResolver(linked.id),
-		body: linked.link.alias,
+		body: plainTitle(titleResolver(linked.id)) || linked.link.alias,
 		id: linked.id,
 		markerStart: null,
 		markerEnd: null,
@@ -186,22 +191,17 @@ export function withMarker(text: string, id: string): string {
 	return text.replace(/\s+$/, "") + " ^" + id;
 }
 
-export function withTaskLink(text: string, target: string, title: string): string {
+export function withTaskLink(text: string, target: string): string {
 	const parsed = parseTaskLine(text);
 	if (!parsed) return text;
-	return `${parsed.prefix}${taskLinkFor(target, title)}`;
+	return `${parsed.prefix}${taskLinkFor(target)}`;
 }
 
 export function withBody(text: string, body: string): string {
 	const parsed = parseTaskLine(text);
 	if (!parsed) return text;
-	if (parsed.linked && parsed.link) {
-		return withTaskLink(text, parsed.link.target, body);
-	}
+	if (parsed.link) return text;
 	const box = `[${parsed.char === "" ? " " : parsed.char}]`;
-	if (parsed.link) {
-		return `${parsed.prefix}${box} ${taskLinkFor(parsed.link.target, body)}`;
-	}
 	const marker = parsed.id ? ` ^${parsed.id}` : "";
 	return `${parsed.prefix}${box} ${body.trim()}${marker}`;
 }

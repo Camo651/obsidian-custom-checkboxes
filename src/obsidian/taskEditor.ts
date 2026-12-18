@@ -35,22 +35,6 @@ import {
 export const markerWrite = Annotation.define<boolean>();
 export const sortWrite = Annotation.define<boolean>();
 
-const IGNORED_CLICK_TARGETS = [
-	".ccb-checkbox",
-	"a",
-	".cm-link",
-	".cm-url",
-	".cm-hmd-internal-link",
-	".internal-link",
-	".external-link",
-	".cm-fold-indicator",
-	".collapse-indicator",
-	".list-bullet",
-	".cm-formatting-list",
-	"img",
-	"button",
-].join(", ");
-
 function isLivePreview(state: EditorState): boolean {
 	return state.field(editorLivePreviewField, false) ?? false;
 }
@@ -348,7 +332,6 @@ function buildTaskTracker(services: AppServices) {
 			private dirty = new Set<number>();
 			private bodyDirty = new Set<number>();
 			private bodyTimer: number | null = null;
-			private lastFollowed: string | null = null;
 			private editingId: string | null = null;
 
 			constructor(private view: EditorView) {}
@@ -390,7 +373,6 @@ function buildTaskTracker(services: AppServices) {
 				if (update.docChanged || update.selectionSet) {
 					this.trackEditing();
 					this.flush(false);
-					this.followCursor();
 				}
 			}
 
@@ -573,59 +555,11 @@ function buildTaskTracker(services: AppServices) {
 				});
 				return id;
 			}
-
-			private followCursor(): void {
-				const state = this.view.state;
-				const line = state.doc.lineAt(state.selection.main.head);
-				const parsed = parseTaskLine(line.text);
-				const id = parsed?.id ?? null;
-				if (!id || id === this.lastFollowed) return;
-				this.lastFollowed = id;
-				services.taskPanel.follow(id);
-			}
-
-			async openAt(pos: number): Promise<void> {
-				const line = this.view.state.doc.lineAt(pos);
-				const parsed = parseTaskLine(line.text);
-				if (!parsed || !parsed.body) return;
-				if (pos < line.from + parsed.prefix.length + 3) return;
-				if (parsed.id) {
-					services.taskPanel.show(parsed.id);
-					return;
-				}
-				if (!services.settings.getState().enableTaskNotes) return;
-				this.dirty.delete(line.from);
-				const id = await this.convert(line.from, line.text, parsed);
-				if (id) services.taskPanel.show(id);
-			}
 		},
 		{
 			eventHandlers: {
 				focusout() {
 					this.flush(true);
-				},
-				click(event: MouseEvent, view: EditorView) {
-					if (!services.settings.getState().enableTaskNotes) return false;
-					if (event.button !== 0) return false;
-					if (
-						event.shiftKey ||
-						event.metaKey ||
-						event.ctrlKey ||
-						event.altKey
-					) {
-						return false;
-					}
-					const target = event.target;
-					if (!(target instanceof Element)) return false;
-					if (target.closest(IGNORED_CLICK_TARGETS)) return false;
-					if (!view.state.selection.main.empty) return false;
-					const pos = view.posAtCoords({
-						x: event.clientX,
-						y: event.clientY,
-					});
-					if (pos == null) return false;
-					void this.openAt(pos);
-					return false;
 				},
 			},
 		},

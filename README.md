@@ -39,12 +39,12 @@ Obsidian recognizes any single character between `[ ]` as a task marker — e.g.
 
 Every checkbox task can have its own note, in the style of TaskNotes, while the task line stays plain text and looks exactly the same.
 
-- **Automatic** — type a task the normal way (`- [ ] Buy plywood`, hotkey, Enter for the next checkbox). When you leave the line, a note is created in the task notes folder (default `Tasks/`) and the line becomes a plain link to it: `- [[Tasks/Buy plywood|Buy plywood]]`. The brackets are gone; the task's status lives in its note.
-- **Looks the same** — a line that is just a link to a task note renders with a checkbox showing the note's status, followed by the title, exactly like a checkbox task. The checkbox works as usual (click, shift-click, right-click, long-press) and changes the status in the note, so every place that links to the task updates. Click the title once for the sidebar, twice to open the note. Enter at the end of a task line starts a new `- [ ] ` line.
-- **Task links** — links to a task anywhere else render as a soft pill with the task's status icon in front.
-- **The note owns the status** — renaming the task (from the sidebar or the note) updates the link's alias and the note's filename. Deleting the line leaves the note as it is. Rich titles (with links or formatting) are kept in the note's `title`; the line shows a plain-text alias.
+- **Automatic** — type a task the normal way (`- [ ] Buy plywood`, hotkey, Enter for the next checkbox). When you leave the line, a note is created in the task notes folder (default `Tasks/`) and the line becomes a plain link to it: `- [[Buy plywood]]`, with no display name. The brackets are gone; the task's status lives in its note.
+- **Looks the same** — a line that is just a link to a task note renders with a checkbox showing the note's status, followed by the note's `title`, in one soft pill, lined up with ordinary checkbox tasks. The raw link never shows, even with the cursor on the line, and the name can't be edited inline; rename the task from the sidebar or the note. The checkbox works as usual (click, shift-click, right-click, long-press) and changes the status in the note, so every place that links to the task updates. Click the title once for the sidebar, twice to open the note. Moving the cursor onto the line doesn't open anything. Enter at the end of a task line starts a new `- [ ] ` line.
+- **Task links** — links to a task anywhere else render as a soft pill with the task's status icon and title.
+- **The note owns the status** — renaming the task (from the sidebar or the note) updates the note's filename and every link to it. Deleting the line leaves the note as it is. A task can be linked from any number of notes. Rich titles (with links or formatting) are kept in the note's `title`; lines show it as plain text.
 - **Body** — the lines indented under a task are its body. Editing them updates the note, and editing the note's body updates the lines. Fold the task to collapse its body.
-- **Sidebar** — click a task's text to open its fields: status (click, shift-click, right-click or long-press), title, "Scheduled to do on" (moves the task to that day's daily note), "Can't start before" and "Complete by" with a reason each, project, blocked by and blocks, and the body.
+- **Sidebar** — click a task's title to open it: the status icon (click, shift-click, right-click or long-press) and title, then a property list like the project page: "Scheduled" (moves the task to that day's daily note), "Can't start before" and "Complete by" with a reason each, and project (the pencil opens a picker with each project's icon and status, plus "No project"); then blocked by, blocks and the body.
 - **Sorted by status** — when a task's status changes, the run of tasks around it re-sorts: done, cancelled, in PR, in progress, important, open, unsure, reschedule, deprioritized, someday, suggested. Subtasks move with their parent and sort among themselves. A blank line ends a run, so anything below one stays where you put it. The order is a setting.
 - **Projects** — notes in `Projects/` (or with `type: project`) are projects with `status`, `icon`, `parent` and `completeBy`. A project note opens as a project page: its icon and title, then an Overview tab (properties above the note's text) and a Tasks tab (every task in the project, grouped by status). Click the icon to pick an emoji. Tasks written inside a project note belong to it.
 - **Project links** — `[[Project]]` links show the project's emoji and a soft highlight, in Live Preview and Reading view.
@@ -64,7 +64,6 @@ completeByReason: Guests arrive Jan 1
 project: "[[Bookshelves]]"
 blockedBy:
   - "[[Buy plywood]]"
-source: "[[2026-12-18]]"
 dateCreated: 2026-12-18T15:10:00-05:00
 tags:
   - task

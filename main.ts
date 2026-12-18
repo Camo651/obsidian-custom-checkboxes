@@ -228,7 +228,7 @@ export default class CustomCheckboxesPlugin extends Plugin {
 			name: "New project",
 			callback: () =>
 				new ProjectPickerModal(this.app, tasks, null, (file) => {
-					void this.app.workspace.getLeaf(false).openFile(file);
+					if (file) void this.app.workspace.getLeaf(false).openFile(file);
 				}).open(),
 		});
 

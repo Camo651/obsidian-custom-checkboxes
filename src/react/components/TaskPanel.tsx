@@ -24,6 +24,7 @@ import {
 	type TaskSnapshot,
 } from "../../tasks/TaskNoteService";
 import { ProjectChip } from "./ProjectChip";
+import { Icon, Prop } from "./Props";
 import { ProjectPickerModal, TaskPickerModal } from "../../obsidian/pickers";
 
 interface TaskPanelProps {
@@ -137,25 +138,6 @@ export function StatusIcon({
 		<span ref={ref} className={"ccb-status-icon" + (large ? " is-large" : "")}>
 			<CheckboxIcon char={char} variant={variant} interactive={false} />
 		</span>
-	);
-}
-
-export function Row({
-	label,
-	hint,
-	children,
-}: {
-	label: string;
-	hint?: string;
-	children: ReactNode;
-}) {
-	return (
-		<div className="ccb-task-row">
-			<div className="ccb-task-label" title={hint}>
-				{label}
-			</div>
-			<div className="ccb-task-value">{children}</div>
-		</div>
 	);
 }
 
@@ -396,14 +378,12 @@ function TaskView({
 }) {
 	const app = useApp();
 	const tasks = useTaskNotes();
-	const menu = useMenuService();
 	const variantMap = useVariantMap();
 	const id = snap.id;
 	const fm = snap.frontmatter;
 	const path = snap.file.path;
 	const char = tasks.charOf(fm);
 	const variant = variantMap.get(char);
-	const status = asString(fm.status) || "open";
 	const scheduled = asString(fm.scheduled);
 	const notBefore = asString(fm.notBefore);
 	const completeBy = asString(fm.completeBy) || asString(fm.due);
@@ -411,7 +391,6 @@ function TaskView({
 	const project = tasks.resolveLink(projectLink, path);
 	const blockers = tasks.blockersOf(id);
 	const blocks = tasks.blocking(id);
-	const source = asString(fm.source);
 	const extras = Object.keys(fm).filter((k) => !KNOWN_KEYS.has(k));
 	const openBlockers = blockers.filter(
 		(b) => !(variantMap.get(b.char)?.completed ?? false),
@@ -443,33 +422,15 @@ function TaskView({
 				</div>
 			)}
 
-			<div className="ccb-task-fields">
-				<Row label="Status">
-					<span
-						className="ccb-task-pill"
-						onClick={(ev) =>
-							menu.open({
-								clientX: ev.clientX,
-								clientY: ev.clientY,
-								currentChar: char,
-								onSelect: setChar,
-							})
-						}
-					>
-						{variant?.name || status}
-					</span>
-				</Row>
-				<Row
-					label="Scheduled to do on"
-					hint="The day you'll do it. The task moves onto that day's daily note."
-				>
+			<div className="ccb-project-props ccb-task-props">
+				<Prop label="Scheduled" icon="calendar">
 					<DatePicker
 						value={scheduled}
 						placeholder="Pick a day"
 						onChange={(d) => void tasks.setScheduled(id, d)}
 					/>
-				</Row>
-				<Row label="Can't start before" hint="Blocked until this date">
+				</Prop>
+				<Prop label="Can't start before" icon="hourglass">
 					<div className="ccb-task-stack">
 						<DatePicker
 							value={notBefore}
@@ -486,8 +447,8 @@ function TaskView({
 							/>
 						)}
 					</div>
-				</Row>
-				<Row label="Complete by" hint="The latest this can be done">
+				</Prop>
+				<Prop label="Complete by" icon="flag">
 					<div className="ccb-task-stack">
 						<DatePicker
 							value={completeBy}
@@ -511,68 +472,51 @@ function TaskView({
 							/>
 						)}
 					</div>
-				</Row>
-				<Row label="Project">
+				</Prop>
+				<Prop label="Project" icon="folder-kanban">
 					<span className="ccb-task-inline">
 						{project ? (
 							<ProjectChip file={project} />
 						) : projectLink ? (
 							<span className="ccb-task-chip">{linkLabel(projectLink)}</span>
-						) : null}
-						<span
-							className="ccb-task-add"
-							onClick={() =>
-								new ProjectPickerModal(app, tasks, null, (p) => {
-									void tasks.setProject(id, p);
-								}).open()
-							}
-						>
-							{projectLink ? "Change" : "Add to a project"}
-						</span>
-						{projectLink && (
-							<span
-								className="ccb-task-x"
-								aria-label="Remove project"
-								onClick={() => void tasks.setProject(id, null)}
-							>
-								×
-							</span>
+						) : (
+							<span className="ccb-task-muted">No project</span>
 						)}
-					</span>
-				</Row>
-				{extras.map((k) => (
-					<Row key={k} label={k}>
-						<span>{asString(fm[k])}</span>
-					</Row>
-				))}
-				{source && (
-					<Row label="Lives in">
-						<a
-							className="internal-link"
+						<button
+							className="clickable-icon ccb-edit-btn"
+							aria-label="Change project"
 							onClick={() =>
-								void app.workspace.openLinkText(
-									source.replace(/^\[\[|\]\]$/g, ""),
-									path,
-								)
+								new ProjectPickerModal(
+									app,
+									tasks,
+									null,
+									(p) => void tasks.setProject(id, p),
+									"No project",
+								).open()
 							}
 						>
-							{linkLabel(source)}
-						</a>
-					</Row>
-				)}
+							<Icon name="pencil" />
+						</button>
+					</span>
+				</Prop>
+				{extras.map((k) => (
+					<Prop key={k} label={k} icon="text">
+						<span>{asString(fm[k])}</span>
+					</Prop>
+				))}
 				{fm.completedDate != null && fm.completedDate !== "" && (
-					<Row label="Completed">
+					<Prop label="Completed" icon="circle-check">
 						<span className="ccb-task-muted">
 							{formatDay(asString(fm.completedDate))}
 						</span>
-					</Row>
+					</Prop>
 				)}
 				{fm.dateCreated != null && (
-					<Row label="Created">
+					<Prop label="Created" icon="clock">
 						<span className="ccb-task-muted">
 							{formatDateTime(fm.dateCreated)}
 						</span>
-					</Row>
+					</Prop>
 				)}
 			</div>
 
