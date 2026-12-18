@@ -34,6 +34,9 @@ export interface CustomCheckboxesSettings {
 	enableLivePreview: boolean;
 	/** Play a bounce animation on the icon whenever a checkbox's character changes. */
 	enableBounceAnimation: boolean;
+	enableTaskNotes: boolean;
+	taskNotesFolder: string;
+	autoCreateTaskNotes: boolean;
 }
 
 /** The duration of a long press to open the menu. */
@@ -67,6 +70,9 @@ export const DEFAULT_SETTINGS: CustomCheckboxesSettings = {
 	enableReadingView: true,
 	enableLivePreview: true,
 	enableBounceAnimation: true,
+	enableTaskNotes: true,
+	taskNotesFolder: "Tasks",
+	autoCreateTaskNotes: true,
 };
 
 /** Matches a task list line:  - [x] something */

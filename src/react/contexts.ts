@@ -3,6 +3,8 @@ import type { App } from "obsidian";
 import type { SettingsStore } from "../state/SettingsStore";
 import type { CheckboxService } from "../state/CheckboxService";
 import type { MenuService } from "../state/MenuService";
+import type { TaskNoteService } from "../tasks/TaskNoteService";
+import type { TaskPanelController } from "../tasks/TaskPanelController";
 
 /**
  * Bag of services that the React tree consumes.
@@ -13,6 +15,8 @@ export interface AppServices {
 	settings: SettingsStore;
 	checkbox: CheckboxService;
 	menu: MenuService;
+	tasks: TaskNoteService;
+	taskPanel: TaskPanelController;
 }
 
 const ServicesContext = createContext<AppServices | null>(null);
@@ -31,4 +35,6 @@ export const useApp = () => useServices().app;
 export const useSettingsStore = () => useServices().settings;
 export const useCheckboxService = () => useServices().checkbox;
 export const useMenuService = () => useServices().menu;
+export const useTaskNotes = () => useServices().tasks;
+export const useTaskPanel = () => useServices().taskPanel;
 export { ServicesContext };

@@ -35,6 +35,34 @@ Obsidian recognizes any single character between `[ ]` as a task marker — e.g.
    - [!] Important
    ```
 
+## Task notes
+
+Every checkbox task can have its own note, in the style of TaskNotes, while the task line stays plain text and looks exactly the same.
+
+- **Automatic** — type a task, move off the line, and a note is created in the task notes folder (default `Tasks/`). The line gets a short block ID at the end (`^t-abc123`), which stays hidden in Live Preview and Reading view and keeps the line linked to its note.
+- **Sidebar** — click a task's text to open its fields in the right sidebar: status, priority, scheduled and due dates, projects, contexts, where it came from, and the note's own text. Edits there write back to the note, and status and title edits also update the task line.
+- **The line leads** — the checkbox character and the line's text are the source of truth for status and title. Checking a box, editing the text or moving the line to another note updates the task note (`status`, `title`, `source`, `scheduled` when it moves between daily notes, `completedDate`).
+- **Commands** — "Open task panel" and "Turn every task in this note into a task note".
+
+Task note frontmatter:
+
+```yaml
+taskId: t-abc123
+title: "Review [the PR](https://example.com)"
+status: open
+priority: none
+scheduled: 2026-12-18
+due:
+projects: []
+contexts: []
+source: "[[2026-12-18#^t-abc123]]"
+dateCreated: 2026-12-18T15:10:00-05:00
+tags:
+  - task
+```
+
+`status` is the variant's name in lowercase with dashes (`[/]` In Progress is `in-progress`, `[ ]` is `open`).
+
 ## Settings reference
 
 | Setting | What it does |

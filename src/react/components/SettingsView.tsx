@@ -150,6 +150,46 @@ export function SettingsView() {
 				/>
 			</SettingItem>
 
+			<h3>Task notes</h3>
+			<SettingItem
+				name="Task notes"
+				desc="Give each checkbox task its own note with fields like scheduled, due, priority and projects. Clicking a task's text opens it in the sidebar."
+			>
+				<Toggle
+					checked={settings.enableTaskNotes}
+					onChange={(v) =>
+						update((s) => ({ ...s, enableTaskNotes: v }))
+					}
+				/>
+			</SettingItem>
+
+			<SettingItem
+				name="Create task notes automatically"
+				desc="When you finish typing a new task and move off its line, create its note right away."
+			>
+				<Toggle
+					checked={settings.autoCreateTaskNotes}
+					onChange={(v) =>
+						update((s) => ({ ...s, autoCreateTaskNotes: v }))
+					}
+				/>
+			</SettingItem>
+
+			<SettingItem
+				name="Task notes folder"
+				desc="Where new task notes are created. Reload Obsidian after changing it."
+			>
+				<input
+					type="text"
+					value={settings.taskNotesFolder}
+					placeholder="Tasks"
+					onChange={(e) => {
+						const value = e.target.value;
+						update((s) => ({ ...s, taskNotesFolder: value }));
+					}}
+				/>
+			</SettingItem>
+
 			<h3>Variants</h3>
 			<p className="setting-item-description">
 				Configure each character that can appear inside [ ]. Each

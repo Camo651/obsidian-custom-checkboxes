@@ -1,4 +1,4 @@
-import { Plugin } from "obsidian";
+import { MarkdownView, Plugin, TFile } from "obsidian";
 import { Prec } from "@codemirror/state";
 import { createElement } from "react";
 
@@ -14,6 +14,11 @@ import {
 } from "./src/obsidian/livePreview";
 import { processReadingView } from "./src/obsidian/readingView";
 import { CustomCheckboxSettingTab } from "./src/obsidian/settingsTab";
+import { buildTaskEditorExtensions } from "./src/obsidian/taskEditor";
+import { TASK_VIEW_TYPE, TaskSidebarView } from "./src/obsidian/TaskSidebarView";
+import { TaskNoteService } from "./src/tasks/TaskNoteService";
+import { TaskPanelController } from "./src/tasks/TaskPanelController";
+import { parseTaskLine, withMarker } from "./src/tasks/taskLine";
 
 /** Plugin entry point. Owns the lifecycle and wires services to the React tree. */
 export default class CustomCheckboxesPlugin extends Plugin {
@@ -29,6 +34,7 @@ export default class CustomCheckboxesPlugin extends Plugin {
 			new CustomCheckboxSettingTab(this.app, this, this.services),
 		);
 		this.registerIntegrations();
+		this.registerTaskNotes();
 	}
 
 	async onunload() {
@@ -37,6 +43,7 @@ export default class CustomCheckboxesPlugin extends Plugin {
 		this.menuRoot = null;
 		this.menuHost?.remove();
 		this.menuHost = null;
+		this.services?.taskPanel.setHost(null);
 	}
 
 	/** Build the singleton service bag consumed by every React tree. */
@@ -47,7 +54,9 @@ export default class CustomCheckboxesPlugin extends Plugin {
 		});
 		const checkbox = new CheckboxService(this.app);
 		const menu = new MenuService();
-		return { app: this.app, settings, checkbox, menu };
+		const tasks = new TaskNoteService(this.app, settings);
+		const taskPanel = new TaskPanelController();
+		return { app: this.app, settings, checkbox, menu, tasks, taskPanel };
 	}
 
 	/** Mount the singleton MenuRoot into body so any checkbox can open a menu. */
@@ -79,5 +88,111 @@ export default class CustomCheckboxesPlugin extends Plugin {
 				Prec.highest(buildEditorEventHandlers()),
 			);
 		}
+	}
+
+	private registerTaskNotes(): void {
+		const { tasks, taskPanel } = this.services;
+
+		this.registerView(
+			TASK_VIEW_TYPE,
+			(leaf) => new TaskSidebarView(leaf, this.services),
+		);
+		taskPanel.setHost({
+			open: () => void this.revealTaskView(),
+			isOpen: () =>
+				this.app.workspace.getLeavesOfType(TASK_VIEW_TYPE).length > 0,
+		});
+
+		this.registerEditorExtension(buildTaskEditorExtensions(this.services));
+
+		this.app.workspace.onLayoutReady(() => {
+			tasks.rebuildIndex();
+			this.registerEvent(
+				this.app.metadataCache.on("changed", (file, _data, cache) =>
+					tasks.onMetadataChanged(file, cache),
+				),
+			);
+			this.registerEvent(
+				this.app.metadataCache.on("resolved", () => tasks.rebuildIndex()),
+			);
+			this.registerEvent(
+				this.app.vault.on("modify", (file) => tasks.onModified(file)),
+			);
+			this.registerEvent(
+				this.app.vault.on("delete", (file) => tasks.onDeleted(file)),
+			);
+			this.registerEvent(
+				this.app.vault.on("rename", () => tasks.onRenamed()),
+			);
+		});
+
+		this.addCommand({
+			id: "open-task-panel",
+			name: "Open task panel",
+			callback: () => void this.revealTaskView(),
+		});
+
+		this.addCommand({
+			id: "convert-tasks-in-note",
+			name: "Turn every task in this note into a task note",
+			checkCallback: (checking) => {
+				const file = this.app.workspace.getActiveFile();
+				if (!file || file.extension !== "md") return false;
+				if (tasks.isTaskNotePath(file.path)) return false;
+				if (!checking) void this.convertAllInFile(file);
+				return true;
+			},
+		});
+	}
+
+	private async revealTaskView(): Promise<void> {
+		const { workspace } = this.app;
+		let leaf = workspace.getLeavesOfType(TASK_VIEW_TYPE)[0];
+		if (!leaf) {
+			const right = workspace.getRightLeaf(false);
+			if (!right) return;
+			await right.setViewState({ type: TASK_VIEW_TYPE, active: false });
+			leaf = right;
+		}
+		await workspace.revealLeaf(leaf);
+	}
+
+	private async convertAllInFile(file: TFile): Promise<void> {
+		const { tasks } = this.services;
+		const content = await this.app.vault.read(file);
+		const created = new Map<string, string>();
+		for (const text of content.split("\n")) {
+			const parsed = parseTaskLine(text);
+			if (!parsed || parsed.id || !parsed.body || created.has(text)) {
+				continue;
+			}
+			const id = await tasks.createNote(file, text, parsed.body, parsed.char);
+			if (id) created.set(text, id);
+		}
+		if (created.size === 0) return;
+		const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+		if (view?.file === file && view.getMode() === "source") {
+			const editor = view.editor;
+			for (let i = 0; i < editor.lineCount(); i++) {
+				const line = editor.getLine(i);
+				const id = created.get(line);
+				if (id) {
+					editor.setLine(i, withMarker(line, id));
+					created.delete(line);
+				}
+			}
+			return;
+		}
+		await this.app.vault.process(file, (current) =>
+			current
+				.split("\n")
+				.map((line) => {
+					const id = created.get(line);
+					if (!id) return line;
+					created.delete(line);
+					return withMarker(line, id);
+				})
+				.join("\n"),
+		);
 	}
 }
