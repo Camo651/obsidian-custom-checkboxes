@@ -25,6 +25,7 @@ import { childrenText, parseTaskLine } from "./src/tasks/taskLine";
 import { ProjectPickerModal } from "./src/obsidian/pickers";
 import { ProjectPageManager } from "./src/obsidian/projectPage";
 import { PROJECTS_VIEW_TYPE, ProjectsView } from "./src/obsidian/ProjectsView";
+import { GraphIcons } from "./src/obsidian/graphIcons";
 import {
 	buildProjectLinkExtension,
 	processProjectLinks,
@@ -243,6 +244,15 @@ export default class CustomCheckboxesPlugin extends Plugin {
 			);
 			this.registerEvent(
 				this.app.vault.on("rename", () => tasks.onRenamed()),
+			);
+			const graphIcons = new GraphIcons(this.app, tasks);
+			this.register(() => graphIcons.destroy());
+			graphIcons.refresh();
+			this.registerEvent(
+				this.app.workspace.on("layout-change", () => graphIcons.refresh()),
+			);
+			this.registerEvent(
+				this.app.workspace.on("active-leaf-change", () => graphIcons.refresh()),
 			);
 			this.registerEvent(
 				this.app.workspace.on("file-open", () => pages.refreshAll()),
