@@ -21,6 +21,7 @@ import {
 	ViewPlugin,
 	type ViewUpdate,
 } from "@codemirror/view";
+import { decoratedRanges } from "./ranges";
 import type { AppServices } from "../react/contexts";
 import {
 	ancestorTaskLines,
@@ -43,7 +44,7 @@ function buildMarkerDecorations(view: EditorView): DecorationSet {
 	const builder = new RangeSetBuilder<Decoration>();
 	if (!isLivePreview(view.state)) return builder.finish();
 	const doc = view.state.doc;
-	for (const { from, to } of view.visibleRanges) {
+	for (const { from, to } of decoratedRanges(view)) {
 		let pos = from;
 		while (pos <= to && pos <= doc.length) {
 			const line = doc.lineAt(pos);

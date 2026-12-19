@@ -4,7 +4,7 @@ import {
 	type MarkdownPostProcessorContext,
 	TFile,
 } from "obsidian";
-import { type Extension, RangeSetBuilder } from "@codemirror/state";
+import { type Extension, Prec, RangeSetBuilder } from "@codemirror/state";
 import {
 	Decoration,
 	type DecorationSet,
@@ -14,6 +14,7 @@ import {
 	type ViewUpdate,
 	WidgetType,
 } from "@codemirror/view";
+import { decoratedRanges } from "./ranges";
 import type { AppServices } from "../react/contexts";
 import { DEFAULT_SVG_EMPTY } from "../icons";
 import { sanitizeSvg } from "../utils";
@@ -44,6 +45,7 @@ export function mountTaskCheckbox(services: AppServices, id: string): HTMLElemen
 				initialChar: charFor(services, id),
 				target: { kind: "task", id },
 			}),
+			true,
 		),
 	);
 	return host;
@@ -187,33 +189,53 @@ class TaskPillWidget extends WidgetType {
 	}
 }
 
-class LinkedLineWidget extends WidgetType {
+class LinkedCheckboxWidget extends WidgetType {
 	constructor(
 		private services: AppServices,
+		private id: string,
+	) {
+		super();
+	}
+
+	eq(other: LinkedCheckboxWidget): boolean {
+		return other.id === this.id;
+	}
+
+	toDOM(): HTMLElement {
+		const part = createSpan({ cls: "ccb-linked-pill ccb-linked-pill-start" });
+		part.append(mountTaskCheckbox(this.services, this.id));
+		return part;
+	}
+
+	destroy(dom: HTMLElement): void {
+		const host = dom.querySelector<HTMLElement>(".ccb-linked-checkbox");
+		if (host) unmountTaskCheckbox(host);
+	}
+
+	ignoreEvent(): boolean {
+		return true;
+	}
+}
+
+class LinkedTitleWidget extends WidgetType {
+	constructor(
 		private id: string,
 		private title: string,
 	) {
 		super();
 	}
 
-	eq(other: LinkedLineWidget): boolean {
+	eq(other: LinkedTitleWidget): boolean {
 		return other.id === this.id && other.title === this.title;
 	}
 
 	toDOM(): HTMLElement {
-		const pill = createSpan({ cls: "ccb-linked-pill" });
-		pill.append(mountTaskCheckbox(this.services, this.id));
-		const title = pill.createSpan({
-			cls: "ccb-task-link ccb-linked-title",
+		const title = createSpan({
+			cls: "ccb-task-link ccb-linked-title ccb-linked-pill-end",
 			text: this.title,
 		});
 		title.dataset.taskId = this.id;
-		return pill;
-	}
-
-	destroy(dom: HTMLElement): void {
-		const host = dom.querySelector<HTMLElement>(".ccb-linked-checkbox");
-		if (host) unmountTaskCheckbox(host);
+		return title;
 	}
 
 	ignoreEvent(): boolean {
@@ -238,7 +260,7 @@ function buildDecorations(
 	const file = view.state.field(editorInfoField, false)?.file;
 	const sourcePath = file instanceof TFile ? file.path : "";
 	const doc = view.state.doc;
-	for (const { from, to } of view.visibleRanges) {
+	for (const { from, to } of decoratedRanges(view)) {
 		const text = doc.sliceString(from, to);
 		WIKILINK.lastIndex = 0;
 		let m: RegExpExecArray | null;
@@ -254,12 +276,17 @@ function buildDecorations(
 			const title = titleFor(services, id);
 			if (parsed?.linked && parsed.id === id) {
 				const bullet = line.from + parsed.prefix.search(/[-*+]/);
-				const deco = Decoration.replace({
-					widget: new LinkedLineWidget(services, id, title),
+				const linkStart = line.from + parsed.prefix.length;
+				const box = Decoration.replace({
+					widget: new LinkedCheckboxWidget(services, id),
+				});
+				const name = Decoration.replace({
+					widget: new LinkedTitleWidget(id, title),
 				});
 				builder.add(line.from, line.from, Decoration.line({ class: "ccb-linked-task" }));
-				builder.add(bullet, end, deco);
-				atomic.add(bullet, end, deco);
+				builder.add(bullet, linkStart, box);
+				builder.add(start, end, name);
+				atomic.add(bullet, end, Decoration.mark({}));
 				continue;
 			}
 			const deco = Decoration.replace({
@@ -319,7 +346,7 @@ export function buildTaskLinkExtension(services: AppServices): Extension {
 		{ decorations: (v) => v.decorations },
 	);
 	return [
-		plugin,
+		Prec.highest(plugin),
 		EditorView.atomicRanges.of(
 			(view) => view.plugin(plugin)?.atomic ?? Decoration.none,
 		),

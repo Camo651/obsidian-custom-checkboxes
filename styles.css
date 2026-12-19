@@ -1049,8 +1049,8 @@ select.ccb-project-status-select {
 
 .ccb-linked-checkbox {
   display: inline-flex;
-  vertical-align: text-top;
-  margin-right: 0.45em;
+  vertical-align: baseline;
+  margin-right: 0.48em;
 }
 
 .ccb-linked-title,
@@ -1125,4 +1125,30 @@ select.ccb-project-status-select {
 
 .markdown-rendered li.task-list-item .ccb-linked-pill .ccb-checkbox {
   margin-right: 0;
+}
+
+.ccb-project-pill {
+  cursor: pointer;
+  color: var(--text-normal);
+}
+
+.markdown-rendered .ccb-linked-checkbox {
+  margin-right: 0.45em;
+}
+
+.markdown-rendered a.internal-link.ccb-project-link {
+  color: var(--text-normal);
+}
+
+.ccb-linked-pill.ccb-linked-pill-start {
+  padding-right: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.ccb-linked-pill-end {
+  display: inline;
+  padding: 0.1em 0.35em 0.1em 0;
+  border-radius: 0 0.4em 0.4em 0;
+  background: var(--background-modifier-hover);
 }

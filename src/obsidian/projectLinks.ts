@@ -5,7 +5,7 @@ import {
 	setIcon,
 	TFile,
 } from "obsidian";
-import { type Extension, RangeSetBuilder, StateEffect } from "@codemirror/state";
+import { type Extension, Prec, RangeSetBuilder, StateEffect } from "@codemirror/state";
 import {
 	Decoration,
 	type DecorationSet,
@@ -15,6 +15,7 @@ import {
 	type ViewUpdate,
 	WidgetType,
 } from "@codemirror/view";
+import { decoratedRanges } from "./ranges";
 import type { TaskNoteService } from "../tasks/TaskNoteService";
 
 export const refreshProjectLinks = StateEffect.define<null>();
@@ -63,39 +64,69 @@ export function processProjectLinks(
 	);
 }
 
-class ProjectIconWidget extends WidgetType {
+type OpenLink = (target: string, sourcePath: string, newLeaf: boolean) => void;
+
+class ProjectPillWidget extends WidgetType {
 	constructor(
 		private icon: string,
-		private path: string,
+		private label: string,
+		private target: string,
+		private sourcePath: string,
+		private open: OpenLink,
 	) {
 		super();
 	}
 
-	eq(other: ProjectIconWidget): boolean {
-		return other.icon === this.icon && other.path === this.path;
+	eq(other: ProjectPillWidget): boolean {
+		return (
+			other.icon === this.icon &&
+			other.label === this.label &&
+			other.target === this.target &&
+			other.sourcePath === this.sourcePath
+		);
 	}
 
 	toDOM(): HTMLElement {
-		const span = createSpan({ cls: "ccb-project-link-icon" });
-		fillProjectIcon(span, this.icon);
-		return span;
+		const pill = createSpan({ cls: "ccb-project-link ccb-project-pill" });
+		const icon = pill.createSpan({ cls: "ccb-project-link-icon" });
+		fillProjectIcon(icon, this.icon);
+		pill.createSpan({ cls: "ccb-project-pill-title", text: this.label });
+		pill.addEventListener("mousedown", (ev) => {
+			if (ev.button !== 0 && ev.button !== 1) return;
+			ev.preventDefault();
+			ev.stopPropagation();
+		});
+		pill.addEventListener("click", (ev) => {
+			ev.preventDefault();
+			ev.stopPropagation();
+			this.open(this.target, this.sourcePath, ev.metaKey || ev.ctrlKey || ev.button === 1);
+		});
+		return pill;
 	}
 
 	ignoreEvent(): boolean {
-		return false;
+		return true;
 	}
+}
+
+interface ProjectDecorations {
+	all: DecorationSet;
+	atomic: DecorationSet;
 }
 
 function buildDecorations(
 	view: EditorView,
 	tasks: TaskNoteService,
-): DecorationSet {
+	open: OpenLink,
+): ProjectDecorations {
 	const builder = new RangeSetBuilder<Decoration>();
-	if (!view.state.field(editorLivePreviewField, false)) return builder.finish();
+	if (!view.state.field(editorLivePreviewField, false)) {
+		return { all: Decoration.none, atomic: Decoration.none };
+	}
 	const file = view.state.field(editorInfoField, false)?.file;
 	const sourcePath = file instanceof TFile ? file.path : "";
 	const selection = view.state.selection;
-	for (const { from, to } of view.visibleRanges) {
+	for (const { from, to } of decoratedRanges(view)) {
 		const text = view.state.doc.sliceString(from, to);
 		WIKILINK.lastIndex = 0;
 		let m: RegExpExecArray | null;
@@ -108,31 +139,40 @@ function buildDecorations(
 			}
 			const project = tasks.projectForLink(m[2], sourcePath);
 			if (!project) continue;
+			const [target, alias] = m[2].split("|");
+			const label = alias?.trim() || project.basename;
 			builder.add(
 				start,
 				end,
-				Decoration.mark({ class: "ccb-project-link", inclusiveStart: true }),
-			);
-			builder.add(
-				start,
-				start,
-				Decoration.widget({
-					widget: new ProjectIconWidget(tasks.projectIcon(project), project.path),
-					side: 1,
+				Decoration.replace({
+					widget: new ProjectPillWidget(
+						tasks.projectIcon(project),
+						label,
+						target.trim(),
+						sourcePath,
+						open,
+					),
 				}),
 			);
 		}
 	}
-	return builder.finish();
+	const all = builder.finish();
+	return { all, atomic: all };
 }
 
-export function buildProjectLinkExtension(tasks: TaskNoteService): Extension {
-	return ViewPlugin.fromClass(
+export function buildProjectLinkExtension(
+	tasks: TaskNoteService,
+	open: OpenLink,
+): Extension {
+	const plugin = ViewPlugin.fromClass(
 		class implements PluginValue {
 			decorations: DecorationSet;
+			atomic: DecorationSet;
 
 			constructor(view: EditorView) {
-				this.decorations = buildDecorations(view, tasks);
+				const built = buildDecorations(view, tasks, open);
+				this.decorations = built.all;
+				this.atomic = built.atomic;
 			}
 
 			update(update: ViewUpdate) {
@@ -147,10 +187,18 @@ export function buildProjectLinkExtension(tasks: TaskNoteService): Extension {
 					update.startState.field(editorLivePreviewField, false) !==
 						update.state.field(editorLivePreviewField, false)
 				) {
-					this.decorations = buildDecorations(update.view, tasks);
+					const built = buildDecorations(update.view, tasks, open);
+					this.decorations = built.all;
+					this.atomic = built.atomic;
 				}
 			}
 		},
 		{ decorations: (v) => v.decorations },
 	);
+	return [
+		Prec.highest(plugin),
+		EditorView.atomicRanges.of(
+			(view) => view.plugin(plugin)?.atomic ?? Decoration.none,
+		),
+	];
 }

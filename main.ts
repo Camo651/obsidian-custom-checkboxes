@@ -67,6 +67,15 @@ export default class CustomCheckboxesPlugin extends Plugin {
 	}
 
 	/** Build the singleton service bag consumed by every React tree. */
+	private rerenderPreviews(): void {
+		for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+			const view = leaf.view;
+			if (view instanceof MarkdownView && view.getMode() === "preview") {
+				view.previewMode.rerender(true);
+			}
+		}
+	}
+
 	private async buildServices(): Promise<AppServices> {
 		const raw = await this.loadData();
 		const settings = SettingsStore.hydrate(raw, async (s) => {
@@ -133,7 +142,11 @@ export default class CustomCheckboxesPlugin extends Plugin {
 		});
 
 		this.registerEditorExtension(buildTaskEditorExtensions(this.services));
-		this.registerEditorExtension(buildProjectLinkExtension(tasks));
+		this.registerEditorExtension(
+			buildProjectLinkExtension(tasks, (target, sourcePath, newLeaf) => {
+				void this.app.workspace.openLinkText(target, sourcePath, newLeaf);
+			}),
+		);
 		this.registerEditorExtension(buildProjectFrontmatterExtension());
 		this.registerEditorExtension(buildTaskLinkExtension(this.services));
 		this.registerMarkdownPostProcessor((el, ctx) =>
@@ -173,13 +186,21 @@ export default class CustomCheckboxesPlugin extends Plugin {
 
 		this.app.workspace.onLayoutReady(() => {
 			tasks.rebuildIndex();
+			this.rerenderPreviews();
+			let firstResolve = true;
 			this.registerEvent(
 				this.app.metadataCache.on("changed", (file, _data, cache) =>
 					tasks.onMetadataChanged(file, cache),
 				),
 			);
 			this.registerEvent(
-				this.app.metadataCache.on("resolved", () => tasks.rebuildIndex()),
+				this.app.metadataCache.on("resolved", () => {
+					tasks.rebuildIndex();
+					if (firstResolve) {
+						firstResolve = false;
+						this.rerenderPreviews();
+					}
+				}),
 			);
 			this.registerEvent(
 				this.app.vault.on("modify", (file) => tasks.onModified(file)),
