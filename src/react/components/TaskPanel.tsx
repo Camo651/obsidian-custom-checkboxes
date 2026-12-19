@@ -45,6 +45,7 @@ const KNOWN_KEYS = new Set([
 	"project",
 	"projects",
 	"contexts",
+	"context",
 	"blockedBy",
 	"tags",
 	"source",
@@ -61,6 +62,13 @@ export function asString(v: unknown): string {
 	if (v == null) return "";
 	if (Array.isArray(v)) return v.map(asString).join(", ");
 	return String(v);
+}
+
+function contextSummary(links: string[]): string {
+	if (links.length <= 3) return links.join(", ");
+	const first = links[0];
+	const last = links[links.length - 1];
+	return `${first} … ${last} (${links.length} notes)`;
 }
 
 export function asList(v: unknown): string[] {
@@ -499,6 +507,16 @@ function TaskView({
 						</button>
 					</span>
 				</Prop>
+				{asList(fm.context).length > 0 && (
+					<Prop label="Context" icon="history">
+						<RenderedText
+							markdown={contextSummary(asList(fm.context))}
+							path={path}
+							component={component}
+							className="ccb-task-context"
+						/>
+					</Prop>
+				)}
 				{extras.map((k) => (
 					<Prop key={k} label={k} icon="text">
 						<span>{asString(fm[k])}</span>

@@ -490,14 +490,14 @@
 .ccb-project-page:not(.ccb-show-raw-props) .frontmatter-container,
 .ccb-project-page:not(.ccb-show-raw-props) .markdown-preview-sizer pre.frontmatter,
 .ccb-project-page:not(.ccb-show-raw-props) .markdown-preview-sizer .el-pre:has(> pre.frontmatter) {
-  display: none;
+  display: none !important;
 }
 
 .ccb-project-page.ccb-tab-tasks .cm-contentContainer,
 .ccb-project-page.ccb-tab-tasks .metadata-container,
 .ccb-project-page.ccb-tab-tasks .embedded-backlinks,
 .ccb-project-page.ccb-tab-tasks .markdown-preview-sizer > div:not(.mod-header):not(.markdown-preview-pusher) {
-  display: none;
+  display: none !important;
 }
 
 .ccb-project-host {

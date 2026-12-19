@@ -65,6 +65,8 @@ project: "[[Bookshelves]]"
 blockedBy:
   - "[[Buy plywood]]"
 dateCreated: 2026-12-18T15:10:00-05:00
+context:
+  - "[[2026-12-18]]"
 tags:
   - task
 ```
