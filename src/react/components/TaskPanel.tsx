@@ -396,7 +396,7 @@ export function TaskDetails({
 	const notBefore = asString(fm.notBefore);
 	const completeBy = asString(fm.completeBy) || asString(fm.due);
 	const projectLink = asString(fm.project) || asList(fm.projects)[0] || "";
-	const project = tasks.resolveLink(projectLink, path);
+	const project = tasks.resolveProject(projectLink, path);
 	const blockers = tasks.blockersOf(id);
 	const blocks = tasks.blocking(id);
 	const extras = Object.keys(fm).filter((k) => !KNOWN_KEYS.has(k));

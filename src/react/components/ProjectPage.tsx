@@ -170,7 +170,7 @@ function Overview({
 	const fm = tasks.projectFields(file);
 	const status = asString(fm.status) || "active";
 	const completeBy = asString(fm.completeBy);
-	const parent = tasks.resolveLink(fm.parent, file.path);
+	const parent = tasks.resolveProject(fm.parent, file.path);
 	const subs = tasks.subprojects(file);
 	const set = (key: string, value: unknown) =>
 		void tasks.setFrontmatter(file, key, value);

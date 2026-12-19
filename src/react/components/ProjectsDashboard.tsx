@@ -10,7 +10,7 @@ export function ProjectsDashboard() {
 	const projects = tasks.listProjects();
 	const open = tasks
 		.allTasks()
-		.filter((t) => tasks.resolveLink(t.frontmatter.project, t.file.path)).length;
+		.filter((t) => tasks.resolveProject(t.frontmatter.project, t.file.path)).length;
 	return (
 		<div className="ccb-projects-dashboard">
 			<div className="ccb-projects-dash-title">Projects</div>

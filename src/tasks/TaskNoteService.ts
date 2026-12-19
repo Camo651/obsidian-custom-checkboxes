@@ -229,6 +229,7 @@ export class TaskNoteService {
 	};
 
 	notify(): void {
+		this.projectCache = null;
 		this.listeners.forEach((l) => l());
 	}
 
@@ -1035,6 +1036,15 @@ export class TaskNoteService {
 		});
 	}
 
+	resolveProject(link: unknown, from: string): TFile | null {
+		const file = this.resolveLink(link, from);
+		if (file && this.isProject(file)) return file;
+		const target = linkTarget(link);
+		if (!target) return null;
+		const name = target.split("/").pop()?.replace(/\.md$/, "") ?? "";
+		return this.listProjects().find((p) => p.basename === name) ?? null;
+	}
+
 	isProject(file: TFile): boolean {
 		if (file.extension !== "md") return false;
 		if (this.isTaskNotePath(file.path)) return false;
@@ -1043,11 +1053,16 @@ export class TaskNoteService {
 		return fm?.type === "project";
 	}
 
+	private projectCache: TFile[] | null = null;
+
 	listProjects(): TFile[] {
-		return this.app.vault
-			.getMarkdownFiles()
-			.filter((f) => this.isProject(f))
-			.sort((a, b) => a.basename.localeCompare(b.basename));
+		if (!this.projectCache) {
+			this.projectCache = this.app.vault
+				.getMarkdownFiles()
+				.filter((f) => this.isProject(f))
+				.sort((a, b) => a.basename.localeCompare(b.basename));
+		}
+		return this.projectCache.slice();
 	}
 
 	projectFields(file: TFile): Record<string, unknown> {
@@ -1074,7 +1089,7 @@ export class TaskNoteService {
 
 	tasksForProject(project: TFile): TaskSnapshot[] {
 		return this.allTasks().filter(
-			(t) => this.resolveLink(t.frontmatter.project, t.file.path) === project,
+			(t) => this.resolveProject(t.frontmatter.project, t.file.path) === project,
 		);
 	}
 
@@ -1082,7 +1097,7 @@ export class TaskNoteService {
 		return this.listProjects().filter(
 			(p) =>
 				p !== project &&
-				this.resolveLink(this.projectFields(p).parent, p.path) === project,
+				this.resolveProject(this.projectFields(p).parent, p.path) === project,
 		);
 	}
 
@@ -1133,7 +1148,7 @@ export class TaskNoteService {
 
 	rootProjects(): TFile[] {
 		return this.listProjects().filter((p) => {
-			const parent = this.resolveLink(this.projectFields(p).parent, p.path);
+			const parent = this.resolveProject(this.projectFields(p).parent, p.path);
 			return !parent || parent === p || !this.isProject(parent);
 		});
 	}
@@ -1244,7 +1259,7 @@ export class TaskNoteService {
 		const body = text.trim();
 		if (!body) return null;
 		const fm = this.app.metadataCache.getFileCache(parent)?.frontmatter ?? {};
-		const project = this.resolveLink(fm.project, parent.path);
+		const project = this.resolveProject(fm.project, parent.path);
 		const at = normalizePath(`${this.folder}/x.md`);
 		const today = await this.dailyNote(localDate());
 		const id = await this.createNote(today, `new:${body}`, body, "", "", {
@@ -1279,7 +1294,7 @@ export class TaskNoteService {
 			: char === "" || char === "+" || char === "?" ? "planned"
 			: "active";
 		const subtasks = id ? this.subtasksOf(file) : [];
-		const parentProject = this.resolveLink(fm.project, file.path);
+		const parentProject = this.resolveProject(fm.project, file.path);
 		await this.moveInto(file, this.projectsFolder);
 		this.selfWrites.add(file.path);
 		await this.app.fileManager.processFrontMatter(file, (front) => {
@@ -1316,7 +1331,7 @@ export class TaskNoteService {
 		const wasProject = this.isProject(file);
 		const members = wasProject ? this.tasksForProject(file) : [];
 		const children = wasProject ? this.subprojects(file) : [];
-		const parentProject = wasProject ? this.resolveLink(fm.parent, file.path) : null;
+		const parentProject = wasProject ? this.resolveProject(fm.parent, file.path) : null;
 		const status = String(fm.status ?? "");
 		const wanted: Record<string, string> = {
 			done: "x",
