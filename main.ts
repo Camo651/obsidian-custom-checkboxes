@@ -15,7 +15,9 @@ import {
 } from "./src/obsidian/livePreview";
 import { processReadingView } from "./src/obsidian/readingView";
 import { CustomCheckboxSettingTab } from "./src/obsidian/settingsTab";
-import { buildTaskEditorExtensions } from "./src/obsidian/taskEditor";
+import { buildTaskEditorExtensions,
+	makeTaskNotesAtSelection,
+	promoteCheckboxAt, } from "./src/obsidian/taskEditor";
 import { TASK_VIEW_TYPE, TaskSidebarView } from "./src/obsidian/TaskSidebarView";
 import { TaskNoteService } from "./src/tasks/TaskNoteService";
 import { TaskPanelController } from "./src/tasks/TaskPanelController";
@@ -170,6 +172,29 @@ export default class CustomCheckboxesPlugin extends Plugin {
 			capture: true,
 			passive: false,
 		});
+		const promoteSelector = ".cm-line.ccb-plain-task .ccb-checkbox";
+		const onShiftKey = (ev: KeyboardEvent) => {
+			document.body.toggleClass("ccb-shift", ev.shiftKey);
+		};
+		this.registerDomEvent(document, "keydown", onShiftKey, capture);
+		this.registerDomEvent(document, "keyup", onShiftKey, capture);
+		this.registerDomEvent(window, "blur", () =>
+			document.body.removeClass("ccb-shift"),
+		);
+		const swallowShift = (ev: MouseEvent) => {
+			if (!ev.shiftKey || !this.services.settings.getState().enableTaskNotes) {
+				return;
+			}
+			const target = ev.target as HTMLElement | null;
+			const box = target?.closest<HTMLElement>(promoteSelector);
+			if (!box) return;
+			ev.preventDefault();
+			ev.stopPropagation();
+			if (ev.type === "click") promoteCheckboxAt(this.services, box);
+		};
+		for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"] as const) {
+			this.registerDomEvent(document, type, swallowShift, capture);
+		}
 		let iconFrame: number | null = null;
 		this.register(
 			tasks.subscribe(() => {
@@ -264,6 +289,20 @@ export default class CustomCheckboxesPlugin extends Plugin {
 						void tasks.setProjectIcon(file, emoji);
 					}).open();
 				}
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "make-task-note",
+			name: "Make this line a task note",
+			editorCheckCallback: (checking, editor) => {
+				if (!this.services.settings.getState().enableTaskNotes) return false;
+				const file = this.app.workspace.getActiveFile();
+				if (file && tasks.isTaskNotePath(file.path)) return false;
+				const view = (editor as unknown as { cm?: EditorView }).cm;
+				if (!view) return false;
+				if (!checking) makeTaskNotesAtSelection(this.services, view);
 				return true;
 			},
 		});

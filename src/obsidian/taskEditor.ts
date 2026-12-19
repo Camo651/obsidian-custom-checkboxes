@@ -1,4 +1,4 @@
-import { editorInfoField, editorLivePreviewField, TFile } from "obsidian";
+import { editorInfoField, editorLivePreviewField, setIcon, TFile } from "obsidian";
 import {
 	Annotation,
 	type ChangeSpec,
@@ -8,6 +8,8 @@ import {
 	Prec,
 	RangeSetBuilder,
 	type SelectionRange,
+	StateEffect,
+	StateField,
 	type Text,
 	Transaction,
 	type TransactionSpec,
@@ -18,6 +20,7 @@ import {
 	EditorView,
 	keymap,
 	type PluginValue,
+	WidgetType,
 	ViewPlugin,
 	type ViewUpdate,
 } from "@codemirror/view";
@@ -35,6 +38,35 @@ import {
 
 export const markerWrite = Annotation.define<boolean>();
 export const sortWrite = Annotation.define<boolean>();
+
+export const setPending = StateEffect.define<{ pos: number; on: boolean }>({
+	map: (value, changes) => ({ pos: changes.mapPos(value.pos), on: value.on }),
+});
+
+export const pendingField = StateField.define<number[]>({
+	create: () => [],
+	update(value, tr) {
+		let next = value;
+		const doc = tr.state.doc;
+		if (tr.docChanged) {
+			next = value
+				.map((pos) => tr.changes.mapPos(pos, -1))
+				.filter((pos) => pos <= doc.length)
+				.map((pos) => doc.lineAt(pos).from);
+		}
+		for (const e of tr.effects) {
+			if (!e.is(setPending)) continue;
+			const at = doc.lineAt(Math.min(e.value.pos, doc.length)).from;
+			next = next.filter((pos) => pos !== at);
+			if (e.value.on) next = [...next, at];
+		}
+		return next === value ? value : Array.from(new Set(next));
+	},
+});
+
+function isPending(state: EditorState, lineFrom: number): boolean {
+	return state.field(pendingField, false)?.includes(lineFrom) ?? false;
+}
 
 function isLivePreview(state: EditorState): boolean {
 	return state.field(editorLivePreviewField, false) ?? false;
@@ -387,12 +419,13 @@ function buildTaskTracker(services: AppServices) {
 					const text = this.lineTextFor(prevEditing);
 					void services.tasks.syncLine(file, prevEditing, text ?? undefined);
 				}
-				if (!file || !this.canCreate()) return;
+				if (!file) return;
 				const lines = docLines(this.view);
 				const doc = this.view.state.doc;
 				for (const pos of this.dirty) {
 					if (pos > doc.length) continue;
 					const line = doc.lineAt(pos);
+					if (!this.canCreate(line.from)) continue;
 					const parsed = parseTaskLine(line.text);
 					if (!parsed || parsed.id || !parsed.body) continue;
 					const text = line.text;
@@ -415,9 +448,10 @@ function buildTaskTracker(services: AppServices) {
 				return null;
 			}
 
-			private canCreate(): boolean {
+			private canCreate(lineFrom: number): boolean {
 				const s = services.settings.getState();
-				return s.enableTaskNotes && s.autoCreateTaskNotes;
+				if (!s.enableTaskNotes) return false;
+				return s.autoCreateTaskNotes || isPending(this.view.state, lineFrom);
 			}
 
 			private trackEditing(): void {
@@ -498,7 +532,7 @@ function buildTaskTracker(services: AppServices) {
 					const line = doc.lineAt(pos);
 					if (!all && line.number === cursorLine) continue;
 					this.dirty.delete(pos);
-					if (!this.canCreate()) continue;
+					if (!this.canCreate(line.from)) continue;
 					const parsed = parseTaskLine(line.text);
 					if (!parsed || !parsed.body) continue;
 					if (parsed.id && !this.isDuplicate(parsed.id, line.number)) {
@@ -521,40 +555,7 @@ function buildTaskTracker(services: AppServices) {
 				text: string,
 				parsed: ParsedTaskLine,
 			): Promise<string | null> {
-				const file = fileOf(this.view);
-				if (!file || services.tasks.isTaskNotePath(file.path)) {
-					return null;
-				}
-				const doc = this.view.state.doc;
-				const lines = docLines(this.view);
-				const index = doc.lineAt(Math.min(pos, doc.length)).number - 1;
-				const body =
-					lines[index] === text ? childrenText(lines, index) : "";
-				const id = await services.tasks.createNote(
-					file,
-					text,
-					parsed.body,
-					parsed.char,
-					body,
-				);
-				if (!id) return null;
-				const line = findLineByText(this.view, text, pos);
-				if (!line) {
-					await addMarkerViaVault(services, file, text, id);
-					return id;
-				}
-				this.view.dispatch({
-					changes: {
-						from: line.from,
-						to: line.to,
-						insert: services.tasks.linkLine(withoutMarker(text, parsed), id),
-					},
-					annotations: [
-						markerWrite.of(true),
-						Transaction.addToHistory.of(false),
-					],
-				});
-				return id;
+				return convertTaskLine(services, this.view, pos, text, parsed);
 			}
 		},
 		{
@@ -567,6 +568,231 @@ function buildTaskTracker(services: AppServices) {
 	);
 }
 
+async function convertTaskLine(
+	services: AppServices,
+	view: EditorView,
+	pos: number,
+	text: string,
+	parsed: ParsedTaskLine,
+): Promise<string | null> {
+	const file = fileOf(view);
+	if (!file || services.tasks.isTaskNotePath(file.path)) {
+		return null;
+	}
+	const doc = view.state.doc;
+	const lines = docLines(view);
+	const index = doc.lineAt(Math.min(pos, doc.length)).number - 1;
+	const body = lines[index] === text ? childrenText(lines, index) : "";
+	const id = await services.tasks.createNote(
+		file,
+		text,
+		parsed.body,
+		parsed.char,
+		body,
+	);
+	if (!id) return null;
+	const line = findLineByText(view, text, pos);
+	if (!line) {
+		await addMarkerViaVault(services, file, text, id);
+		return id;
+	}
+	view.dispatch({
+		changes: {
+			from: line.from,
+			to: line.to,
+			insert: services.tasks.linkLine(withoutMarker(text, parsed), id),
+		},
+		effects: setPending.of({ pos: line.from, on: false }),
+		annotations: [markerWrite.of(true), Transaction.addToHistory.of(false)],
+	});
+	return id;
+}
+
+const PLAIN_PREFIX = /^(\s*)(?:[-*+]\s+|\d+[.)]\s+)?(.*)$/;
+
+export async function makeTaskNote(
+	services: AppServices,
+	view: EditorView,
+	lineNumber: number,
+	open = true,
+): Promise<void> {
+	if (!services.settings.getState().enableTaskNotes) return;
+	const file = fileOf(view);
+	if (!file || services.tasks.isTaskNotePath(file.path)) return;
+	let line = view.state.doc.line(lineNumber);
+	let parsed = parseTaskLine(line.text);
+	if (parsed?.id) {
+		if (open) services.taskPanel.show(parsed.id);
+		return;
+	}
+	if (!parsed) {
+		if (/^\s*#/.test(line.text)) return;
+		const m = PLAIN_PREFIX.exec(line.text);
+		if (!m) return;
+		const insert = `${m[1]}- [ ] ${m[2]}`;
+		view.dispatch({
+			changes: { from: line.from, to: line.to, insert },
+			userEvent: "input",
+		});
+		line = view.state.doc.line(lineNumber);
+		parsed = parseTaskLine(line.text);
+		if (!parsed) return;
+		if (!parsed.body) {
+			view.dispatch({
+				effects: setPending.of({ pos: line.from, on: true }),
+				selection: EditorSelection.cursor(line.to),
+			});
+			return;
+		}
+	}
+	if (!parsed.body) {
+		view.dispatch({
+			effects: setPending.of({
+				pos: line.from,
+				on: !isPending(view.state, line.from),
+			}),
+			selection: EditorSelection.cursor(line.to),
+		});
+		return;
+	}
+	const id = await convertTaskLine(services, view, line.from, line.text, parsed);
+	if (id && open) services.taskPanel.show(id);
+}
+
+export function makeTaskNotesAtSelection(
+	services: AppServices,
+	view: EditorView,
+): void {
+	const numbers = new Set<number>();
+	for (const range of view.state.selection.ranges) {
+		const first = view.state.doc.lineAt(range.from).number;
+		const last = view.state.doc.lineAt(range.to).number;
+		for (let n = first; n <= last; n++) numbers.add(n);
+	}
+	const list = Array.from(numbers).sort((a, b) => b - a);
+	const single = list.length === 1;
+	void (async () => {
+		for (const n of list) await makeTaskNote(services, view, n, single);
+	})();
+}
+
+class MakeNoteWidget extends WidgetType {
+	constructor(private services: AppServices) {
+		super();
+	}
+
+	eq(): boolean {
+		return true;
+	}
+
+	toDOM(view: EditorView): HTMLElement {
+		const button = createSpan({
+			cls: "ccb-make-note",
+			attr: { "aria-label": "Make this a task note" },
+		});
+		setIcon(button, "file-plus-2");
+		button.addEventListener("mousedown", (ev) => {
+			ev.preventDefault();
+			ev.stopPropagation();
+		});
+		button.addEventListener("click", (ev) => {
+			ev.preventDefault();
+			ev.stopPropagation();
+			const line = view.state.doc.lineAt(view.posAtDOM(button));
+			void makeTaskNote(this.services, view, line.number);
+		});
+		return button;
+	}
+
+	ignoreEvent(): boolean {
+		return true;
+	}
+}
+
+function buildPlainTaskDecorations(
+	view: EditorView,
+	services: AppServices,
+): DecorationSet {
+	const builder = new RangeSetBuilder<Decoration>();
+	if (
+		!services.settings.getState().enableTaskNotes ||
+		!isLivePreview(view.state)
+	) {
+		return builder.finish();
+	}
+	const file = fileOf(view);
+	if (!file || services.tasks.isTaskNotePath(file.path)) {
+		return builder.finish();
+	}
+	const doc = view.state.doc;
+	for (const { from, to } of decoratedRanges(view)) {
+		let pos = from;
+		while (pos <= to && pos <= doc.length) {
+			const line = doc.lineAt(pos);
+			const parsed = parseTaskLine(line.text);
+			const pending = isPending(view.state, line.from);
+			if (parsed && !parsed.id && !parsed.linked && (parsed.body || pending)) {
+				builder.add(
+					line.from,
+					line.from,
+					Decoration.line({
+						class: pending
+							? "ccb-plain-task ccb-pending-task"
+							: "ccb-plain-task",
+					}),
+				);
+				builder.add(
+					line.to,
+					line.to,
+					Decoration.widget({ widget: new MakeNoteWidget(services), side: 1 }),
+				);
+			}
+			pos = line.to + 1;
+		}
+	}
+	return builder.finish();
+}
+
+function buildPlainTaskButtons(services: AppServices): Extension {
+	return ViewPlugin.fromClass(
+		class implements PluginValue {
+			decorations: DecorationSet;
+
+			constructor(view: EditorView) {
+				this.decorations = buildPlainTaskDecorations(view, services);
+			}
+
+			update(update: ViewUpdate) {
+				if (
+					update.docChanged ||
+					update.viewportChanged ||
+					update.transactions.some((tr) =>
+						tr.effects.some((e) => e.is(setPending)),
+					) ||
+					update.startState.field(editorLivePreviewField, false) !==
+						update.state.field(editorLivePreviewField, false)
+				) {
+					this.decorations = buildPlainTaskDecorations(update.view, services);
+				}
+			}
+		},
+		{ decorations: (v) => v.decorations },
+	);
+}
+
+export function promoteCheckboxAt(
+	services: AppServices,
+	el: HTMLElement,
+): boolean {
+	const line = el.closest<HTMLElement>(".cm-line.ccb-plain-task");
+	if (!line) return false;
+	const view = EditorView.findFromDOM(line);
+	if (!view) return false;
+	const pos = view.posAtDOM(line);
+	void makeTaskNote(services, view, view.state.doc.lineAt(pos).number);
+	return true;
+}
+
 function continueLinkedTask(view: EditorView): boolean {
 	const sel = view.state.selection.main;
 	if (!sel.empty) return false;
@@ -577,6 +803,7 @@ function continueLinkedTask(view: EditorView): boolean {
 	const insert = `\n${parsed.prefix}[ ] `;
 	view.dispatch({
 		changes: { from: sel.head, insert },
+		effects: setPending.of({ pos: sel.head + 1, on: true }),
 		selection: EditorSelection.cursor(sel.head + insert.length),
 		scrollIntoView: true,
 		userEvent: "input",
@@ -587,6 +814,8 @@ function continueLinkedTask(view: EditorView): boolean {
 export function buildTaskEditorExtensions(services: AppServices): Extension[] {
 	return [
 		Prec.highest(keymap.of([{ key: "Enter", run: continueLinkedTask }])),
+		pendingField,
+		buildPlainTaskButtons(services),
 		markerHider,
 		markerGuard,
 		markerCleanup,

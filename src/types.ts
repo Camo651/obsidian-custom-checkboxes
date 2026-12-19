@@ -75,7 +75,7 @@ export const DEFAULT_SETTINGS: CustomCheckboxesSettings = {
 	enableBounceAnimation: true,
 	enableTaskNotes: true,
 	taskNotesFolder: "Tasks",
-	autoCreateTaskNotes: true,
+	autoCreateTaskNotes: false,
 	projectsFolder: "Projects",
 	sortTasksByStatus: true,
 	statusSortOrder: "x-p/! ?>vs+",

@@ -1152,3 +1152,47 @@ select.ccb-project-status-select {
   border-radius: 0 0.4em 0.4em 0;
   background: var(--background-modifier-hover);
 }
+
+.ccb-make-note {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.4em;
+  vertical-align: -0.1em;
+  color: var(--text-faint);
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 120ms ease;
+}
+
+.ccb-make-note svg {
+  width: 0.95em;
+  height: 0.95em;
+}
+
+.cm-line:hover .ccb-make-note,
+.cm-active .ccb-make-note {
+  opacity: 0.6;
+}
+
+.ccb-make-note:hover {
+  opacity: 1;
+  color: var(--text-accent);
+}
+
+.is-mobile .ccb-make-note {
+  opacity: 0.45;
+}
+
+.cm-line.ccb-pending-task .ccb-make-note {
+  opacity: 1;
+  color: var(--text-accent);
+}
+
+body.ccb-shift .cm-line.ccb-plain-task:has(.ccb-checkbox:hover) {
+  color: var(--link-color);
+  text-decoration: underline;
+}
+
+body.ccb-shift .cm-line.ccb-plain-task .ccb-checkbox:hover {
+  cursor: pointer;
+}
