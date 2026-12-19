@@ -150,6 +150,88 @@ export function SettingsView() {
 				/>
 			</SettingItem>
 
+			<h3>Task notes</h3>
+			<SettingItem
+				name="Task notes"
+				desc="Give each checkbox task its own note with dates, blockers and a project. Clicking a task's text opens it in the sidebar."
+			>
+				<Toggle
+					checked={settings.enableTaskNotes}
+					onChange={(v) =>
+						update((s) => ({ ...s, enableTaskNotes: v }))
+					}
+				/>
+			</SettingItem>
+
+			<SettingItem
+				name="Make every checkbox a task note"
+				desc="Turn every new checkbox into a task note when you move off its line. When off, checkboxes stay plain until you use the button at the end of the line, the Make this line a task note hotkey, or shift-click the checkbox."
+			>
+				<Toggle
+					checked={settings.autoCreateTaskNotes}
+					onChange={(v) =>
+						update((s) => ({ ...s, autoCreateTaskNotes: v }))
+					}
+				/>
+			</SettingItem>
+
+			<SettingItem
+				name="Task notes folder"
+				desc="Where new task notes are created. Reload Obsidian after changing it."
+			>
+				<input
+					type="text"
+					value={settings.taskNotesFolder}
+					placeholder="Tasks"
+					onChange={(e) => {
+						const value = e.target.value;
+						update((s) => ({ ...s, taskNotesFolder: value }));
+					}}
+				/>
+			</SettingItem>
+
+			<SettingItem
+				name="Projects folder"
+				desc="Notes in this folder (or with type: project) are projects. Reload Obsidian after changing it."
+			>
+				<input
+					type="text"
+					value={settings.projectsFolder}
+					placeholder="Projects"
+					onChange={(e) => {
+						const value = e.target.value;
+						update((s) => ({ ...s, projectsFolder: value }));
+					}}
+				/>
+			</SettingItem>
+
+			<SettingItem
+				name="Sort tasks by status"
+				desc="When a task's status changes, re-sort the run of tasks around it. A blank line ends a run, so lines below one stay put."
+			>
+				<Toggle
+					checked={settings.sortTasksByStatus}
+					onChange={(v) =>
+						update((s) => ({ ...s, sortTasksByStatus: v }))
+					}
+				/>
+			</SettingItem>
+
+			<SettingItem
+				name="Status order"
+				desc="Characters in sort order. A space means open. Statuses not listed sort with open tasks."
+			>
+				<input
+					type="text"
+					value={settings.statusSortOrder}
+					placeholder="x-p/! ?>vs+"
+					onChange={(e) => {
+						const value = e.target.value;
+						update((s) => ({ ...s, statusSortOrder: value }));
+					}}
+				/>
+			</SettingItem>
+
 			<h3>Variants</h3>
 			<p className="setting-item-description">
 				Configure each character that can appear inside [ ]. Each

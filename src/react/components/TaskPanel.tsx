@@ -1,0 +1,624 @@
+import {
+	type MouseEvent as ReactMouseEvent,
+	type ReactNode,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
+import { type Component, MarkdownRenderer, TFile } from "obsidian";
+import {
+	useApp,
+	useMenuService,
+	useTaskNotes,
+	useTaskPanel,
+} from "../contexts";
+import { useSettings, useVariantMap } from "../hooks/useSettings";
+import { useCheckboxInteractions } from "../hooks/useCheckboxInteractions";
+import { CheckboxIcon } from "./CheckboxIcon";
+import { DatePicker, formatDay, isPast } from "./DatePicker";
+import { plainTitle } from "../../tasks/taskLine";
+import {
+	type TaskRef,
+	type TaskSnapshot,
+} from "../../tasks/TaskNoteService";
+import { ProjectChip } from "./ProjectChip";
+import { Icon, Prop } from "./Props";
+import { ProjectPickerModal, TaskPickerModal } from "../../obsidian/pickers";
+
+interface TaskPanelProps {
+	component: Component;
+}
+
+const KNOWN_KEYS = new Set([
+	"taskId",
+	"title",
+	"status",
+	"priority",
+	"scheduled",
+	"due",
+	"notBefore",
+	"notBeforeReason",
+	"completeBy",
+	"completeByReason",
+	"project",
+	"projects",
+	"contexts",
+	"context",
+	"blockedBy",
+	"tags",
+	"source",
+	"dateCreated",
+	"dateModified",
+	"completedDate",
+	"position",
+	"type",
+	"kind",
+	"parent",
+]);
+
+export function asString(v: unknown): string {
+	if (v == null) return "";
+	if (Array.isArray(v)) return v.map(asString).join(", ");
+	return String(v);
+}
+
+function contextSummary(links: string[]): string {
+	if (links.length <= 3) return links.join(", ");
+	const first = links[0];
+	const last = links[links.length - 1];
+	return `${first} … ${last} (${links.length} notes)`;
+}
+
+export function asList(v: unknown): string[] {
+	if (Array.isArray(v)) return v.map(asString).filter(Boolean);
+	if (typeof v === "string" && v.trim()) return [v.trim()];
+	return [];
+}
+
+function formatDateTime(v: unknown): string {
+	const s = asString(v);
+	if (!s) return "";
+	const d = new Date(s);
+	if (isNaN(d.getTime())) return s;
+	return d.toLocaleString(undefined, {
+		month: "short",
+		day: "numeric",
+		year: "numeric",
+		hour: "numeric",
+		minute: "2-digit",
+	});
+}
+
+export function linkLabel(link: string): string {
+	const inner = link.replace(/^\[\[|\]\]$/g, "");
+	const shown = inner.split("|").pop() ?? inner;
+	return shown.split("#")[0].split("/").pop() ?? shown;
+}
+
+export function useTasksVersion(): number {
+	const tasks = useTaskNotes();
+	const app = useApp();
+	const [v, setV] = useState(0);
+	useEffect(() => {
+		const bump = () => setV((x) => x + 1);
+		const unsub = tasks.subscribe(bump);
+		const ref = app.metadataCache.on("changed", bump);
+		return () => {
+			unsub();
+			app.metadataCache.offref(ref);
+		};
+	}, [tasks, app]);
+	return v;
+}
+
+export function StatusIcon({
+	char,
+	onPick,
+	large = false,
+}: {
+	char: string;
+	onPick: (next: string) => void;
+	large?: boolean;
+}) {
+	const ref = useRef<HTMLSpanElement | null>(null);
+	const menu = useMenuService();
+	const settings = useSettings();
+	const variantMap = useVariantMap();
+	const variant = variantMap.get(char);
+	useCheckboxInteractions(ref, {
+		onShortClick: () => onPick(variantMap.get(char)?.next ?? ""),
+		onOpenMenu: (ev, dragMode) =>
+			menu.open({
+				clientX: ev.clientX,
+				clientY: ev.clientY,
+				currentChar: char,
+				dragMode,
+				onSelect: onPick,
+			}),
+		onQuickPick: (digit) => {
+			const next = settings.variants[digit - 1]?.character;
+			if (next !== undefined) onPick(next);
+		},
+	});
+	return (
+		<span ref={ref} className={"ccb-status-icon" + (large ? " is-large" : "")}>
+			<CheckboxIcon char={char} variant={variant} interactive={false} />
+		</span>
+	);
+}
+
+function ReasonField({
+	value,
+	placeholder,
+	onCommit,
+}: {
+	value: string;
+	placeholder: string;
+	onCommit: (next: string) => void;
+}) {
+	const [draft, setDraft] = useState(value);
+	const ref = useRef<HTMLTextAreaElement | null>(null);
+	useEffect(() => setDraft(value), [value]);
+	useLayoutEffect(() => {
+		const el = ref.current;
+		if (!el) return;
+		el.style.height = "auto";
+		el.style.height = `${el.scrollHeight}px`;
+	}, [draft]);
+	return (
+		<textarea
+			ref={ref}
+			className="ccb-task-reason"
+			rows={1}
+			value={draft}
+			placeholder={placeholder}
+			onChange={(e) => setDraft(e.target.value)}
+			onBlur={() => {
+				const next = draft.trim();
+				if (next !== value) onCommit(next);
+			}}
+			onKeyDown={(e) => {
+				if (e.key === "Enter" && !e.shiftKey) {
+					e.preventDefault();
+					(e.target as HTMLTextAreaElement).blur();
+				}
+			}}
+		/>
+	);
+}
+
+export function RenderedText({
+	markdown,
+	path,
+	component,
+	className,
+	onClick,
+}: {
+	markdown: string;
+	path: string;
+	component: Component;
+	className?: string;
+	onClick?: (e: ReactMouseEvent) => void;
+}) {
+	const app = useApp();
+	const ref = useRef<HTMLDivElement | null>(null);
+	useEffect(() => {
+		const el = ref.current;
+		if (!el) return;
+		el.empty();
+		void MarkdownRenderer.render(app, markdown, el, path, component).then(
+			() => {
+				const only = el.firstElementChild;
+				if (only && only.tagName === "P" && el.childElementCount === 1) {
+					only.replaceWith(...Array.from(only.childNodes));
+				}
+			},
+		);
+	}, [markdown, path, app, component]);
+	return <div ref={ref} className={className} onClick={onClick} />;
+}
+
+function TitleField({
+	value,
+	path,
+	component,
+	onCommit,
+}: {
+	value: string;
+	path: string;
+	component: Component;
+	onCommit: (next: string) => void;
+}) {
+	const [editing, setEditing] = useState(false);
+	const [draft, setDraft] = useState(value);
+	const ref = useRef<HTMLTextAreaElement | null>(null);
+	useEffect(() => setDraft(value), [value]);
+	useLayoutEffect(() => {
+		const el = ref.current;
+		if (!el) return;
+		el.style.height = "auto";
+		el.style.height = `${el.scrollHeight}px`;
+	}, [draft, editing]);
+	if (!editing) {
+		return (
+			<RenderedText
+				markdown={value}
+				path={path}
+				component={component}
+				className="ccb-task-title ccb-task-title-view"
+				onClick={(e) => {
+					if ((e.target as Element).closest("a")) return;
+					setEditing(true);
+				}}
+			/>
+		);
+	}
+	const commit = () => {
+		setEditing(false);
+		const next = draft.replace(/\s*\n\s*/g, " ").trim();
+		if (next && next !== value) onCommit(next);
+		else setDraft(value);
+	};
+	return (
+		<textarea
+			ref={ref}
+			className="ccb-task-title"
+			rows={1}
+			autoFocus
+			value={draft}
+			onChange={(e) => setDraft(e.target.value)}
+			onBlur={commit}
+			onKeyDown={(e) => {
+				if (e.key === "Enter") {
+					e.preventDefault();
+					(e.target as HTMLTextAreaElement).blur();
+				}
+				if (e.key === "Escape") {
+					setDraft(value);
+					setEditing(false);
+				}
+			}}
+		/>
+	);
+}
+
+function NoteBody({
+	file,
+	component,
+	version,
+	empty,
+}: {
+	file: TFile;
+	component: Component;
+	version: unknown;
+	empty: string;
+}) {
+	const app = useApp();
+	const tasks = useTaskNotes();
+	const ref = useRef<HTMLDivElement | null>(null);
+	const [isEmpty, setEmpty] = useState(true);
+	useEffect(() => {
+		let cancelled = false;
+		void tasks.readFileBody(file).then((body) => {
+			const el = ref.current;
+			if (cancelled || !el) return;
+			el.empty();
+			setEmpty(!body);
+			if (body) {
+				void MarkdownRenderer.render(app, body, el, file.path, component);
+			}
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [file, version, app, tasks, component]);
+	return (
+		<div className="ccb-task-body">
+			<div ref={ref} className="markdown-rendered" />
+			{isEmpty && <div className="ccb-task-empty">{empty}</div>}
+		</div>
+	);
+}
+
+function TaskRow({
+	task,
+	onRemove,
+	sub,
+}: {
+	task: TaskRef;
+	onRemove?: () => void;
+	sub?: string;
+}) {
+	const tasks = useTaskNotes();
+	const panel = useTaskPanel();
+	const variantMap = useVariantMap();
+	const done = variantMap.get(task.char)?.completed ?? false;
+	const id = task.id;
+	return (
+		<div className={"ccb-task-ref" + (done ? " is-done" : "")}>
+			<StatusIcon
+				char={task.char}
+				onPick={(c) => {
+					if (id) void tasks.setStatusChar(id, c);
+				}}
+			/>
+			<span
+				className="ccb-task-ref-title"
+				onClick={() => {
+					if (id) panel.show(id);
+				}}
+			>
+				{plainTitle(task.title)}
+			</span>
+			{sub && <span className="ccb-task-muted ccb-task-ref-sub">{sub}</span>}
+			{onRemove && (
+				<span className="ccb-task-x" aria-label="Remove" onClick={onRemove}>
+					×
+				</span>
+			)}
+		</div>
+	);
+}
+
+export function SectionHead({
+	title,
+	children,
+}: {
+	title: string;
+	children?: ReactNode;
+}) {
+	return (
+		<div className="ccb-task-section-head">
+			<span>{title}</span>
+			{children}
+		</div>
+	);
+}
+
+function TaskView({
+	snap,
+	component,
+}: {
+	snap: TaskSnapshot;
+	component: Component;
+}) {
+	const app = useApp();
+	const tasks = useTaskNotes();
+	const variantMap = useVariantMap();
+	const id = snap.id;
+	const fm = snap.frontmatter;
+	const path = snap.file.path;
+	const char = tasks.charOf(fm);
+	const variant = variantMap.get(char);
+	const scheduled = asString(fm.scheduled);
+	const notBefore = asString(fm.notBefore);
+	const completeBy = asString(fm.completeBy) || asString(fm.due);
+	const projectLink = asString(fm.project) || asList(fm.projects)[0] || "";
+	const project = tasks.resolveLink(projectLink, path);
+	const blockers = tasks.blockersOf(id);
+	const blocks = tasks.blocking(id);
+	const extras = Object.keys(fm).filter((k) => !KNOWN_KEYS.has(k));
+	const openBlockers = blockers.filter(
+		(b) => !(variantMap.get(b.char)?.completed ?? false),
+	);
+	const isDone = variant?.completed ?? false;
+	const setChar = (c: string) => void tasks.setStatusChar(id, c);
+
+	return (
+		<div className="ccb-task-panel">
+			<div className="ccb-task-header">
+				<StatusIcon char={char} onPick={setChar} large />
+				<TitleField
+					value={asString(fm.title) || snap.file.basename}
+					path={path}
+					component={component}
+					onCommit={(t) => void tasks.setTitle(id, t)}
+				/>
+			</div>
+
+			{!isDone && openBlockers.length > 0 && (
+				<div className="ccb-task-banner">
+					Blocked by {openBlockers.length} open{" "}
+					{openBlockers.length === 1 ? "task" : "tasks"}
+				</div>
+			)}
+			{!isDone && notBefore && !isPast(notBefore) && (
+				<div className="ccb-task-banner">
+					Can't start until {formatDay(notBefore)}
+				</div>
+			)}
+
+			<div className="ccb-project-props ccb-task-props">
+				<Prop label="Scheduled" icon="calendar">
+					<DatePicker
+						value={scheduled}
+						placeholder="Pick a day"
+						onChange={(d) => void tasks.setScheduled(id, d)}
+					/>
+				</Prop>
+				<Prop label="Can't start before" icon="hourglass">
+					<div className="ccb-task-stack">
+						<DatePicker
+							value={notBefore}
+							placeholder="Any time"
+							onChange={(d) => void tasks.setField(id, "notBefore", d)}
+						/>
+						{(notBefore || asString(fm.notBeforeReason)) && (
+							<ReasonField
+								value={asString(fm.notBeforeReason)}
+								placeholder="Why? What's it waiting on?"
+								onCommit={(r) =>
+									void tasks.setField(id, "notBeforeReason", r)
+								}
+							/>
+						)}
+					</div>
+				</Prop>
+				<Prop label="Complete by" icon="flag">
+					<div className="ccb-task-stack">
+						<DatePicker
+							value={completeBy}
+							placeholder="No deadline"
+							tone={completeBy && isPast(completeBy) && !isDone ? "warn" : "normal"}
+							onChange={(d) => {
+								void tasks
+									.setField(id, "completeBy", d)
+									.then(() =>
+										fm.due != null ? tasks.setField(id, "due", null) : undefined,
+									);
+							}}
+						/>
+						{(completeBy || asString(fm.completeByReason)) && (
+							<ReasonField
+								value={asString(fm.completeByReason)}
+								placeholder="What happens if it slips?"
+								onCommit={(r) =>
+									void tasks.setField(id, "completeByReason", r)
+								}
+							/>
+						)}
+					</div>
+				</Prop>
+				<Prop label="Project" icon="folder-kanban">
+					<span className="ccb-task-inline">
+						{project ? (
+							<ProjectChip file={project} />
+						) : projectLink ? (
+							<span className="ccb-task-chip">{linkLabel(projectLink)}</span>
+						) : (
+							<span className="ccb-task-muted">No project</span>
+						)}
+						<button
+							className="clickable-icon ccb-edit-btn"
+							aria-label="Change project"
+							onClick={() =>
+								new ProjectPickerModal(
+									app,
+									tasks,
+									null,
+									(p) => void tasks.setProject(id, p),
+									"No project",
+								).open()
+							}
+						>
+							<Icon name="pencil" />
+						</button>
+					</span>
+				</Prop>
+				{asList(fm.context).length > 0 && (
+					<Prop label="Context" icon="history">
+						<RenderedText
+							markdown={contextSummary(asList(fm.context))}
+							path={path}
+							component={component}
+							className="ccb-task-context"
+						/>
+					</Prop>
+				)}
+				{extras.map((k) => (
+					<Prop key={k} label={k} icon="text">
+						<span>{asString(fm[k])}</span>
+					</Prop>
+				))}
+				{fm.completedDate != null && fm.completedDate !== "" && (
+					<Prop label="Completed" icon="circle-check">
+						<span className="ccb-task-muted">
+							{formatDay(asString(fm.completedDate))}
+						</span>
+					</Prop>
+				)}
+				{fm.dateCreated != null && (
+					<Prop label="Created" icon="clock">
+						<span className="ccb-task-muted">
+							{formatDateTime(fm.dateCreated)}
+						</span>
+					</Prop>
+				)}
+			</div>
+
+			<SectionHead title="Blocked by">
+				<span
+					className="ccb-task-add"
+					onClick={() =>
+						new TaskPickerModal(
+							app,
+							tasks,
+							new Set([id, ...blockers.map((b) => b.id ?? "")]),
+							(t) => {
+								void tasks.addBlocker(id, t.file);
+							},
+						).open()
+					}
+				>
+					+ Add
+				</span>
+			</SectionHead>
+			<div className="ccb-task-list">
+				{blockers.length === 0 ? (
+					<div className="ccb-task-empty">Nothing blocks this.</div>
+				) : (
+					blockers.map((b) => (
+						<TaskRow
+							key={b.link}
+							task={b}
+							onRemove={() => void tasks.removeBlocker(id, b.link)}
+						/>
+					))
+				)}
+			</div>
+
+			{blocks.length > 0 && (
+				<>
+					<SectionHead title="Blocks" />
+					<div className="ccb-task-list">
+						{blocks.map((b) => (
+							<TaskRow key={b.file.path} task={b} />
+						))}
+					</div>
+				</>
+			)}
+
+			<SectionHead title="Notes">
+				<button
+					className="clickable-icon ccb-task-open"
+					onClick={() => void app.workspace.getLeaf(false).openFile(snap.file)}
+				>
+					Open note
+				</button>
+			</SectionHead>
+			<NoteBody
+				file={snap.file}
+				component={component}
+				version={fm}
+				empty="Nothing yet. Indent lines under the task in your note to add details and subtasks."
+			/>
+		</div>
+	);
+}
+
+export function TaskPanel({ component }: TaskPanelProps) {
+	const tasks = useTaskNotes();
+	const panel = useTaskPanel();
+	useSettings();
+	useTasksVersion();
+	const target = useSyncExternalStore(panel.subscribe, panel.getCurrent);
+
+	if (!target) {
+		return (
+			<div className="ccb-task-panel ccb-task-placeholder">
+				Click a task's text to see its details here.
+			</div>
+		);
+	}
+	const snap = tasks.getTask(target.id);
+	if (!snap) {
+		return (
+			<div className="ccb-task-panel ccb-task-placeholder">
+				No task note found for this task yet.
+			</div>
+		);
+	}
+	return <TaskView snap={snap} component={component} />;
+}

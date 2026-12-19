@@ -1,0 +1,1132 @@
+import {
+	type App,
+	type CachedMetadata,
+	MarkdownView,
+	normalizePath,
+	TAbstractFile,
+	TFile,
+} from "obsidian";
+import type { SettingsStore } from "../state/SettingsStore";
+import {
+	charForStatus,
+	childEnd,
+	childIndent,
+	childrenText,
+	dateFromNoteName,
+	dedent,
+	indentBody,
+	isCompletedChar,
+	makeTaskId,
+	normalizeBody,
+	parseTaskLine,
+	setTaskLinkResolver,
+	setTaskStatusResolver,
+	setTaskTitleResolver,
+	sortTaskBlock,
+	statusForChar,
+	titleToFilename,
+	aliasFor,
+	withBody,
+	withChar,
+	withTaskLink,
+} from "./taskLine";
+
+type Listener = () => void;
+
+export interface TaskSnapshot {
+	id: string;
+	file: TFile;
+	frontmatter: Record<string, unknown>;
+}
+
+export interface TaskRef {
+	id: string | null;
+	file: TFile;
+	title: string;
+	char: string;
+	link: string;
+}
+
+export interface SourceLocation {
+	file: TFile;
+	line: number;
+	text: string;
+}
+
+export const PROJECT_STATUSES = [
+	"idea",
+	"planned",
+	"active",
+	"paused",
+	"done",
+	"dropped",
+];
+
+const WIKILINK_REGEX = /^\[\[([^\]#|]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]$/;
+
+function pad(n: number): string {
+	return String(n).padStart(2, "0");
+}
+
+export function localIsoNow(d = new Date()): string {
+	const off = -d.getTimezoneOffset();
+	const sign = off >= 0 ? "+" : "-";
+	const abs = Math.abs(off);
+	return (
+		`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` +
+		`T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` +
+		`${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`
+	);
+}
+
+export function localDate(d = new Date()): string {
+	return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+type MomentLike = (input?: string, format?: string) => {
+	format(f: string): string;
+};
+
+function formatDate(date: string, format: string): string {
+	const m = (window as unknown as { moment?: MomentLike }).moment;
+	if (m) return m(date, "YYYY-MM-DD").format(format);
+	const [y, mo, d] = date.split("-");
+	return format.replace("YYYY", y).replace("MM", mo).replace("DD", d);
+}
+
+function nowTime(): string {
+	const d = new Date();
+	return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function yamlString(value: string): string {
+	return JSON.stringify(value);
+}
+
+function asList(v: unknown): string[] {
+	if (Array.isArray(v)) return v.filter((x) => typeof x === "string");
+	if (typeof v === "string" && v.trim()) return [v.trim()];
+	return [];
+}
+
+export function linkTarget(link: unknown): string | null {
+	if (typeof link !== "string") return null;
+	const m = WIKILINK_REGEX.exec(link.trim());
+	return m ? m[1] : null;
+}
+
+function splitNote(
+	content: string,
+	cache: CachedMetadata | null,
+): { head: string; body: string } {
+	const m = /^---\n[\s\S]*?\n---/.exec(content);
+	if (m) return { head: m[0], body: content.slice(m[0].length) };
+	const end = cache?.frontmatterPosition?.end.offset;
+	if (end != null) {
+		return { head: content.slice(0, end), body: content.slice(end) };
+	}
+	return { head: "", body: content };
+}
+
+export class TaskNoteService {
+	private byId = new Map<string, TFile>();
+	private listeners = new Set<Listener>();
+	private syncTimers = new Map<string, number>();
+	private noteTimers = new Map<string, number>();
+	private pendingCreates = new Map<string, Promise<string | null>>();
+	private editing = new Set<string>();
+	private selfWrites = new Set<string>();
+
+	constructor(
+		private app: App,
+		private settings: SettingsStore,
+	) {
+		setTaskLinkResolver((target) => this.idForTarget(target));
+		setTaskStatusResolver((id) => this.charForId(id));
+		setTaskTitleResolver((id) => this.titleForId(id));
+	}
+
+	private statusOverride = new Map<string, string>();
+
+	charForId(id: string): string {
+		const override = this.statusOverride.get(id);
+		if (override != null) return override;
+		const file = this.byId.get(id);
+		if (!file) return "";
+		return this.charOf(this.app.metadataCache.getFileCache(file)?.frontmatter ?? {});
+	}
+
+	idForTarget(target: string, sourcePath = ""): string | null {
+		const file = this.app.metadataCache.getFirstLinkpathDest(target, sourcePath);
+		if (!file || !this.isTaskNotePath(file.path)) return null;
+		const id = this.app.metadataCache.getFileCache(file)?.frontmatter?.taskId;
+		if (typeof id === "string" && this.byId.get(id) === file) return id;
+		for (const [key, f] of this.byId) if (f === file) return key;
+		return null;
+	}
+
+	linkTarget(file: TFile): string {
+		return this.app.metadataCache.fileToLinktext(file, "", true);
+	}
+
+	titleForId(id: string): string {
+		const file = this.byId.get(id);
+		if (!file) return "";
+		const title = this.app.metadataCache.getFileCache(file)?.frontmatter?.title;
+		return typeof title === "string" && title.trim() ? title : file.basename;
+	}
+
+	linkingFiles(note: TFile): TFile[] {
+		const out: TFile[] = [];
+		const links = this.app.metadataCache.resolvedLinks;
+		for (const [path, targets] of Object.entries(links)) {
+			if (!targets[note.path] || this.isTaskNotePath(path)) continue;
+			const f = this.app.vault.getAbstractFileByPath(path);
+			if (f instanceof TFile) out.push(f);
+		}
+		return out;
+	}
+
+	linkLine(text: string, id: string): string {
+		const file = this.byId.get(id);
+		const parsed = parseTaskLine(text);
+		if (!file || !parsed) return text;
+		return withTaskLink(text, this.linkTarget(file));
+	}
+
+	get enabled(): boolean {
+		return this.settings.getState().enableTaskNotes;
+	}
+
+	get folder(): string {
+		return normalizePath(this.settings.getState().taskNotesFolder || "Tasks");
+	}
+
+	get projectsFolder(): string {
+		return normalizePath(
+			this.settings.getState().projectsFolder || "Projects",
+		);
+	}
+
+	isTaskNotePath(path: string): boolean {
+		return path.startsWith(this.folder + "/");
+	}
+
+	subscribe = (listener: Listener): (() => void) => {
+		this.listeners.add(listener);
+		return () => {
+			this.listeners.delete(listener);
+		};
+	};
+
+	notify(): void {
+		this.listeners.forEach((l) => l());
+	}
+
+	rebuildIndex(): void {
+		this.byId.clear();
+		for (const file of this.app.vault.getMarkdownFiles()) {
+			this.indexFile(file, this.app.metadataCache.getFileCache(file));
+		}
+		this.notify();
+	}
+
+	private indexFile(file: TFile, cache: CachedMetadata | null): void {
+		if (!this.isTaskNotePath(file.path)) return;
+		const id = cache?.frontmatter?.taskId;
+		if (typeof id === "string" && id) {
+			this.byId.set(id, file);
+		}
+	}
+
+	onMetadataChanged(file: TFile, cache: CachedMetadata): void {
+		if (this.isTaskNotePath(file.path)) {
+			for (const [id, f] of this.byId) {
+				if (f === file && cache.frontmatter?.taskId !== id) {
+					this.byId.delete(id);
+				}
+			}
+			const changedId = cache.frontmatter?.taskId;
+			if (typeof changedId === "string") this.statusOverride.delete(changedId);
+			this.indexFile(file, cache);
+		}
+		this.notify();
+	}
+
+	onDeleted(file: TAbstractFile): void {
+		for (const [id, f] of this.byId) {
+			if (f.path === file.path) this.byId.delete(id);
+		}
+		this.notify();
+	}
+
+	onRenamed(): void {
+		this.notify();
+	}
+
+	setEditing(prev: string | null, next: string | null): void {
+		if (prev) this.editing.delete(prev);
+		if (next) this.editing.add(next);
+	}
+
+	isEditing(id: string): boolean {
+		return this.editing.has(id);
+	}
+
+	onModified(file: TAbstractFile): void {
+		if (!this.enabled) return;
+		if (!(file instanceof TFile) || file.extension !== "md") return;
+		if (this.isTaskNotePath(file.path)) {
+			if (this.selfWrites.delete(file.path)) return;
+			if (!this.isOpenInEditor(file)) return;
+			this.debounce(this.noteTimers, file.path, 800, () => {
+				const id = this.idOf(file);
+				if (id) void this.pushBodyToLine(id);
+			});
+			return;
+		}
+		this.debounce(this.syncTimers, file.path, 600, () => {
+			void this.syncFromSource(file);
+		});
+	}
+
+	private debounce(
+		map: Map<string, number>,
+		key: string,
+		ms: number,
+		fn: () => void,
+	): void {
+		const prev = map.get(key);
+		if (prev != null) window.clearTimeout(prev);
+		map.set(
+			key,
+			window.setTimeout(() => {
+				map.delete(key);
+				fn();
+			}, ms),
+		);
+	}
+
+	private isOpenInEditor(file: TFile): boolean {
+		return this.app.workspace
+			.getLeavesOfType("markdown")
+			.some(
+				(leaf) =>
+					leaf.view instanceof MarkdownView &&
+					leaf.view.file?.path === file.path,
+			);
+	}
+
+	idOf(file: TFile): string | null {
+		const id = this.app.metadataCache.getFileCache(file)?.frontmatter?.taskId;
+		if (typeof id === "string" && this.byId.get(id) === file) return id;
+		for (const [k, f] of this.byId) if (f === file) return k;
+		return null;
+	}
+
+	getFile(id: string): TFile | null {
+		return this.byId.get(id) ?? null;
+	}
+
+	getTask(id: string): TaskSnapshot | null {
+		const file = this.byId.get(id);
+		if (!file) return null;
+		const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+		return { id, file, frontmatter: { ...fm } };
+	}
+
+	allTasks(): TaskSnapshot[] {
+		const out: TaskSnapshot[] = [];
+		for (const id of this.byId.keys()) {
+			const t = this.getTask(id);
+			if (t) out.push(t);
+		}
+		return out;
+	}
+
+	variants() {
+		return this.settings.getState().variants;
+	}
+
+	charOf(fm: Record<string, unknown>): string {
+		return charForStatus(String(fm.status ?? "open"), this.variants()) ?? "";
+	}
+
+	linkTo(file: TFile, from: string): string {
+		return `[[${this.app.metadataCache.fileToLinktext(file, from, true)}]]`;
+	}
+
+	resolveLink(link: unknown, from: string): TFile | null {
+		const target = linkTarget(link);
+		if (!target) return null;
+		return this.app.metadataCache.getFirstLinkpathDest(target, from);
+	}
+
+	private uniquePath(folder: string, base: string, current?: TFile): string {
+		let n = 1;
+		for (;;) {
+			const name = n === 1 ? base : `${base} (${n})`;
+			const path = normalizePath(`${folder}/${name}.md`);
+			const existing = this.app.vault.getAbstractFileByPath(path);
+			if (!existing || existing === current) return path;
+			n++;
+		}
+	}
+
+	private async ensureFolder(folder: string): Promise<void> {
+		const parts = folder.split("/");
+		let acc = "";
+		for (const part of parts) {
+			acc = acc ? `${acc}/${part}` : part;
+			if (!this.app.vault.getAbstractFileByPath(acc)) {
+				await this.app.vault.createFolder(acc);
+			}
+		}
+	}
+
+	createNote(
+		source: TFile,
+		lineKey: string,
+		body: string,
+		char: string,
+		noteBody = "",
+		extra: Record<string, string> = {},
+	): Promise<string | null> {
+		const key = `${source.path}\u0000${lineKey}`;
+		const pending = this.pendingCreates.get(key);
+		if (pending) return pending;
+		const p = this.doCreateNote(source, body, char, noteBody, extra).finally(
+			() => {
+				this.pendingCreates.delete(key);
+			},
+		);
+		this.pendingCreates.set(key, p);
+		return p;
+	}
+
+	private async doCreateNote(
+		source: TFile,
+		body: string,
+		char: string,
+		noteBody: string,
+		extra: Record<string, string>,
+	): Promise<string | null> {
+		if (!body.trim()) return null;
+		await this.ensureFolder(this.folder);
+		const id = makeTaskId((x) => this.byId.has(x));
+		const path = this.uniquePath(this.folder, titleToFilename(body));
+		const variants = this.variants();
+		const scheduled = dateFromNoteName(source.basename);
+		const now = new Date();
+		const project =
+			extra.project ??
+			(this.isProject(source) ? this.linkTo(source, path) : "");
+		const lines = [
+			"---",
+			`taskId: ${id}`,
+			`title: ${yamlString(body.trim())}`,
+			`status: ${statusForChar(char, variants)}`,
+			`scheduled: ${scheduled ?? ""}`,
+			`project: ${project ? yamlString(project) : ""}`,
+			"blockedBy: []",
+			`dateCreated: ${localIsoNow(now)}`,
+		];
+		if (isCompletedChar(char, variants)) {
+			lines.push(`completedDate: ${localDate(now)}`);
+		}
+		lines.push("tags:", "  - task", "---", "");
+		const text = normalizeBody(noteBody);
+		const content = lines.join("\n") + (text ? `${text}\n` : "\n");
+		this.selfWrites.add(path);
+		const file = await this.app.vault.create(path, content);
+		this.byId.set(id, file);
+		this.notify();
+		return id;
+	}
+
+	async syncFromSource(source: TFile): Promise<void> {
+		if (!this.enabled || this.isTaskNotePath(source.path)) return;
+		const content = await this.app.vault.cachedRead(source);
+		const lines = content.split("\n");
+		const seen = new Set<string>();
+		for (const text of lines) {
+			const parsed = parseTaskLine(text);
+			if (!parsed?.id || seen.has(parsed.id)) continue;
+			seen.add(parsed.id);
+			const file = this.byId.get(parsed.id);
+			if (!file) continue;
+			await this.syncNote(
+				file,
+				parsed.id,
+				source,
+				this.isEditing(parsed.id) || parsed.linked ? "" : parsed.body,
+				parsed.linked ? null : parsed.char,
+			);
+		}
+	}
+
+	async syncLine(source: TFile, id: string, text?: string): Promise<void> {
+		const file = this.byId.get(id);
+		if (!file) return;
+		const lines =
+			text != null ? [text] : (await this.readLive(source)).split("\n");
+		for (const line of lines) {
+			const parsed = parseTaskLine(line);
+			if (parsed?.id === id) {
+				await this.syncNote(
+					file,
+					id,
+					source,
+					parsed.linked ? "" : parsed.body,
+					parsed.linked ? null : parsed.char,
+				);
+				return;
+			}
+		}
+	}
+
+	private async syncNote(
+		file: TFile,
+		id: string,
+		source: TFile,
+		body: string,
+		char: string | null,
+	): Promise<void> {
+		const variants = this.variants();
+		const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+		const newDate = dateFromNoteName(source.basename);
+
+		const patch: Record<string, unknown> = {};
+		const removals: string[] = [];
+		if (body && fm.title !== body && aliasFor(String(fm.title ?? "")) !== body) {
+			patch.title = body;
+		}
+		if (char != null) {
+			const status = statusForChar(char, variants);
+			const completed = isCompletedChar(char, variants);
+			if (fm.status !== status) patch.status = status;
+			if (completed && !fm.completedDate) patch.completedDate = localDate();
+			if (!completed && fm.completedDate) removals.push("completedDate");
+		}
+		if ("source" in fm) removals.push("source");
+		if (newDate && fm.scheduled !== newDate) {
+			const old = typeof fm.scheduled === "string" ? fm.scheduled : "";
+			const oldNote = old
+				? this.app.vault.getAbstractFileByPath(this.dailyNotePath(old))
+				: null;
+			const stillThere =
+				oldNote instanceof TFile &&
+				!!this.app.metadataCache.resolvedLinks[oldNote.path]?.[file.path];
+			if (!old || !stillThere) patch.scheduled = newDate;
+		}
+
+		if (Object.keys(patch).length || removals.length) {
+			this.selfWrites.add(file.path);
+			await this.app.fileManager.processFrontMatter(file, (front) => {
+				Object.assign(front, patch);
+				for (const k of removals) delete front[k];
+			});
+		}
+		if (body) await this.maybeRename(file, body);
+	}
+
+	private async maybeRename(file: TFile, body: string): Promise<void> {
+		const base = titleToFilename(body);
+		const current = file.basename;
+		if (current === base || current.startsWith(`${base} (`)) return;
+		const path = this.uniquePath(this.folder, base, file);
+		if (path === file.path) return;
+		const oldTargets = [this.linkTarget(file), file.path.replace(/\.md$/, "")];
+		const sources = this.linkingFiles(file);
+		await this.app.fileManager.renameFile(file, path);
+		const newTarget = this.linkTarget(file);
+		for (const source of sources) {
+			await this.editLines(source, (lines) => {
+				let changed = false;
+				const out = lines.map((line) => {
+					let next = line;
+					for (const old of oldTargets) {
+						if (old === newTarget) continue;
+						next = next
+							.split(`[[${old}|`)
+							.join(`[[${newTarget}|`)
+							.split(`[[${old}]]`)
+							.join(`[[${newTarget}]]`);
+					}
+					if (next !== line) changed = true;
+					return next;
+				});
+				return changed ? out : null;
+			});
+		}
+	}
+
+	async findSource(id: string): Promise<SourceLocation | null> {
+		const note = this.byId.get(id);
+		if (!note) return null;
+		const fm = this.app.metadataCache.getFileCache(note)?.frontmatter;
+		const candidates: TFile[] = [];
+		const daily = typeof fm?.scheduled === "string" && fm.scheduled
+			? this.app.vault.getAbstractFileByPath(this.dailyNotePath(fm.scheduled))
+			: null;
+		if (daily instanceof TFile) candidates.push(daily);
+		for (const f of this.linkingFiles(note)) {
+			if (!candidates.includes(f)) candidates.push(f);
+		}
+		for (const file of candidates) {
+			const content = await this.readLive(file);
+			const lines = content.split("\n");
+			for (let i = 0; i < lines.length; i++) {
+				if (parseTaskLine(lines[i])?.id === id) {
+					return { file, line: i, text: lines[i] };
+				}
+			}
+		}
+		return null;
+	}
+
+	private sourceEditor(file: TFile) {
+		for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+			const view = leaf.view;
+			if (
+				view instanceof MarkdownView &&
+				view.file?.path === file.path &&
+				view.getMode() === "source"
+			) {
+				return view.editor;
+			}
+		}
+		return null;
+	}
+
+	private async readLive(file: TFile): Promise<string> {
+		const editor = this.sourceEditor(file);
+		if (editor) return editor.getValue();
+		return this.app.vault.cachedRead(file);
+	}
+
+	async editLines(
+		file: TFile,
+		edit: (lines: string[]) => string[] | null,
+	): Promise<boolean> {
+		const editor = this.sourceEditor(file);
+		if (editor) {
+			const before = editor.getValue().split("\n");
+			const after = edit(before.slice());
+			if (!after) return false;
+			let start = 0;
+			while (
+				start < before.length &&
+				start < after.length &&
+				before[start] === after[start]
+			) {
+				start++;
+			}
+			let endB = before.length;
+			let endA = after.length;
+			while (
+				endB > start &&
+				endA > start &&
+				before[endB - 1] === after[endA - 1]
+			) {
+				endB--;
+				endA--;
+			}
+			if (start === endB && start === endA) return true;
+			const inserted = after.slice(start, endA);
+			if (endB > start) {
+				const toLine = endB - 1;
+				if (inserted.length === 0) {
+					if (toLine + 1 < before.length) {
+						editor.replaceRange(
+							"",
+							{ line: start, ch: 0 },
+							{ line: toLine + 1, ch: 0 },
+						);
+					} else if (start > 0) {
+						editor.replaceRange(
+							"",
+							{ line: start - 1, ch: before[start - 1].length },
+							{ line: toLine, ch: before[toLine].length },
+						);
+					} else {
+						editor.replaceRange(
+							"",
+							{ line: 0, ch: 0 },
+							{ line: toLine, ch: before[toLine].length },
+						);
+					}
+				} else {
+					editor.replaceRange(
+						inserted.join("\n"),
+						{ line: start, ch: 0 },
+						{ line: toLine, ch: before[toLine].length },
+					);
+				}
+			} else if (start < before.length) {
+				editor.replaceRange(inserted.join("\n") + "\n", {
+					line: start,
+					ch: 0,
+				});
+			} else {
+				const last = before.length - 1;
+				editor.replaceRange("\n" + inserted.join("\n"), {
+					line: last,
+					ch: before[last].length,
+				});
+			}
+			return true;
+		}
+		let changed = false;
+		await this.app.vault.process(file, (content) => {
+			const after = edit(content.split("\n"));
+			if (!after) return content;
+			changed = true;
+			return after.join("\n");
+		});
+		return changed;
+	}
+
+	private async rewriteSourceLine(
+		id: string,
+		transform: (text: string) => string,
+		sort = false,
+	): Promise<SourceLocation | null> {
+		const loc = await this.findSource(id);
+		if (!loc) return null;
+		let result: SourceLocation | null = null;
+		await this.editLines(loc.file, (lines) => {
+			for (let i = 0; i < lines.length; i++) {
+				if (parseTaskLine(lines[i])?.id === id) {
+					lines[i] = transform(lines[i]);
+					result = { file: loc.file, line: i, text: lines[i] };
+					return sort ? this.sortAround(lines, i) : lines;
+				}
+			}
+			return null;
+		});
+		return result;
+	}
+
+	sortAround(lines: string[], index: number): string[] {
+		const s = this.settings.getState();
+		if (!s.sortTasksByStatus) return lines;
+		const sorted = sortTaskBlock(lines, index, s.statusSortOrder);
+		if (!sorted) return lines;
+		lines.splice(sorted.start, sorted.end - sorted.start, ...sorted.lines);
+		return lines;
+	}
+
+	private async syncAfterLineEdit(
+		id: string,
+		loc: SourceLocation | null,
+	): Promise<void> {
+		if (!loc) return;
+		await this.syncLine(loc.file, id, loc.text);
+	}
+
+	async setStatusChar(id: string, char: string): Promise<void> {
+		const found = await this.findSource(id);
+		const linked = found ? parseTaskLine(found.text)?.linked ?? false : false;
+		if (found && !linked) {
+			const loc = await this.rewriteSourceLine(
+				id,
+				(t) => withChar(t, char),
+				true,
+			);
+			if (loc) {
+				await this.syncAfterLineEdit(id, loc);
+				return;
+			}
+		}
+		const note = this.byId.get(id);
+		if (!note) return;
+		const variants = this.variants();
+		const status = statusForChar(char, variants);
+		this.statusOverride.set(id, char);
+		this.notify();
+		this.selfWrites.add(note.path);
+		await this.app.fileManager.processFrontMatter(note, (front) => {
+			front.status = status;
+			if (isCompletedChar(char, variants)) {
+				front.completedDate = front.completedDate || localDate();
+			} else {
+				delete front.completedDate;
+			}
+		});
+		if (found) {
+			await this.editLines(found.file, (lines) => {
+				const i = lines.findIndex((l) => parseTaskLine(l)?.id === id);
+				if (i < 0) return null;
+				const before = lines.join("\n");
+				const after = this.sortAround(lines, i);
+				return after.join("\n") === before ? null : after;
+			});
+		}
+	}
+
+	async setTitle(id: string, title: string): Promise<void> {
+		const clean = title.replace(/\s*\n\s*/g, " ").trim();
+		if (!clean) return;
+		const found = await this.findSource(id);
+		if (found && !parseTaskLine(found.text)?.link) {
+			const loc = await this.rewriteSourceLine(id, (t) => withBody(t, clean));
+			if (loc) {
+				await this.syncAfterLineEdit(id, loc);
+				return;
+			}
+		}
+		const note = this.byId.get(id);
+		if (!note) return;
+		this.selfWrites.add(note.path);
+		await this.app.fileManager.processFrontMatter(note, (front) => {
+			front.title = clean;
+		});
+		await this.maybeRename(note, clean);
+		this.notify();
+	}
+
+	async setField(id: string, key: string, value: unknown): Promise<void> {
+		const note = this.byId.get(id);
+		if (!note) return;
+		await this.setFrontmatter(note, key, value);
+	}
+
+	async setFrontmatter(
+		file: TFile,
+		key: string,
+		value: unknown,
+	): Promise<void> {
+		this.selfWrites.add(file.path);
+		await this.app.fileManager.processFrontMatter(file, (front) => {
+			const empty =
+				value == null ||
+				value === "" ||
+				(Array.isArray(value) && value.length === 0);
+			if (empty && Array.isArray(front[key])) {
+				front[key] = [];
+			} else if (empty) {
+				delete front[key];
+			} else {
+				front[key] = value;
+			}
+		});
+	}
+
+	async readBody(id: string): Promise<string> {
+		const note = this.byId.get(id);
+		if (!note) return "";
+		return this.readFileBody(note);
+	}
+
+	async readFileBody(file: TFile): Promise<string> {
+		const content = await this.app.vault.cachedRead(file);
+		const cache = this.app.metadataCache.getFileCache(file);
+		return normalizeBody(splitNote(content, cache).body);
+	}
+
+	async setBodyFromLine(id: string, body: string): Promise<void> {
+		const note = this.byId.get(id);
+		if (!note) return;
+		const next = normalizeBody(body);
+		const current = await this.readFileBody(note);
+		if (current === next) return;
+		this.selfWrites.add(note.path);
+		await this.app.vault.process(note, (content) => {
+			const { head } = splitNote(
+				content,
+				this.app.metadataCache.getFileCache(note),
+			);
+			if (!head) return content;
+			return `${head}\n${next ? next + "\n" : ""}`;
+		});
+	}
+
+	async pushBodyToLine(id: string): Promise<void> {
+		const note = this.byId.get(id);
+		if (!note) return;
+		const body = await this.readFileBody(note);
+		const loc = await this.findSource(id);
+		if (!loc) return;
+		await this.editLines(loc.file, (lines) => {
+			const i = lines.findIndex((l) => parseTaskLine(l)?.id === id);
+			if (i < 0) return null;
+			if (normalizeBody(childrenText(lines, i)) === body) return null;
+			const end = childEnd(lines, i);
+			const indent = childIndent(lines, i);
+			lines.splice(i + 1, end - i - 1, ...indentBody(body, indent));
+			return lines;
+		});
+	}
+
+	dailyNoteSettings(): { folder: string; format: string; template: string } {
+		const internal = (
+			this.app as unknown as {
+				internalPlugins?: {
+					getPluginById?: (id: string) => {
+						instance?: { options?: Record<string, string> };
+					} | null;
+				};
+			}
+		).internalPlugins;
+		const opts = internal?.getPluginById?.("daily-notes")?.instance?.options;
+		return {
+			folder: (opts?.folder ?? "").trim(),
+			format: (opts?.format || "YYYY-MM-DD").trim(),
+			template: (opts?.template ?? "").trim(),
+		};
+	}
+
+	dailyNotePath(date: string): string {
+		const { folder, format } = this.dailyNoteSettings();
+		const name = formatDate(date, format);
+		return normalizePath(folder ? `${folder}/${name}.md` : `${name}.md`);
+	}
+
+	isDailyNote(file: TFile): boolean {
+		const date = dateFromNoteName(file.basename);
+		return date != null && this.dailyNotePath(date) === file.path;
+	}
+
+	async dailyNote(date: string): Promise<TFile> {
+		const path = this.dailyNotePath(date);
+		const existing = this.app.vault.getAbstractFileByPath(path);
+		if (existing instanceof TFile) return existing;
+		const { folder, template, format } = this.dailyNoteSettings();
+		if (folder) await this.ensureFolder(folder);
+		let content = "## Todo\n";
+		if (template) {
+			const t =
+				this.app.metadataCache.getFirstLinkpathDest(template, "") ??
+				this.app.vault.getAbstractFileByPath(normalizePath(template + ".md"));
+			if (t instanceof TFile) {
+				const name = formatDate(date, format);
+				content = (await this.app.vault.read(t))
+					.replace(/{{\s*date\s*}}/gi, name)
+					.replace(/{{\s*title\s*}}/gi, name)
+					.replace(/{{\s*time\s*}}/gi, nowTime());
+			}
+		}
+		return this.app.vault.create(path, content);
+	}
+
+	insertIntoTodo(lines: string[], block: string[]): string[] {
+		const heading = lines.findIndex((l) =>
+			/^#{1,6}\s+todo\s*$/i.test(l.trim()),
+		);
+		if (heading < 0) {
+			const out = lines.slice();
+			while (out.length && out[out.length - 1].trim() === "") out.pop();
+			if (out.length) out.push("");
+			out.push("## Todo", ...block, "");
+			return out;
+		}
+		let at = heading + 1;
+		for (let i = heading + 1; i < lines.length; i++) {
+			const l = lines[i];
+			if (l.trim() === "" || /^#{1,6}\s/.test(l)) break;
+			at = i + 1;
+		}
+		const out = lines.slice();
+		out.splice(at, 0, ...block);
+		return out;
+	}
+
+	async setScheduled(id: string, date: string | null): Promise<void> {
+		const note = this.byId.get(id);
+		if (!note) return;
+		if (!date) {
+			await this.setField(id, "scheduled", null);
+			return;
+		}
+		const loc = await this.findSource(id);
+		const canMove =
+			loc != null &&
+			this.isDailyNote(loc.file) &&
+			dateFromNoteName(loc.file.basename) !== date;
+		await this.setField(id, "scheduled", date);
+		if (!loc || !canMove) return;
+		const target = await this.dailyNote(date);
+		let block: string[] = [];
+		await this.editLines(loc.file, (lines) => {
+			const i = lines.findIndex((l) => parseTaskLine(l)?.id === id);
+			if (i < 0) return null;
+			const end = childEnd(lines, i);
+			block = dedent(lines.slice(i, end));
+			lines.splice(i, end - i);
+			return lines;
+		});
+		if (block.length === 0) return;
+		await this.editLines(target, (lines) => this.insertIntoTodo(lines, block));
+		await this.syncLine(target, id);
+	}
+
+	taskRef(file: TFile, from: string): TaskRef {
+		const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+		const id = typeof fm.taskId === "string" ? fm.taskId : null;
+		return {
+			id,
+			file,
+			title: String(fm.title ?? file.basename),
+			char: this.charOf(fm),
+			link: this.linkTo(file, from),
+		};
+	}
+
+	blockersOf(id: string): TaskRef[] {
+		const note = this.byId.get(id);
+		if (!note) return [];
+		const fm = this.app.metadataCache.getFileCache(note)?.frontmatter ?? {};
+		const out: TaskRef[] = [];
+		for (const link of asList(fm.blockedBy)) {
+			const f = this.resolveLink(link, note.path);
+			if (f) out.push({ ...this.taskRef(f, note.path), link });
+		}
+		return out;
+	}
+
+	blocking(id: string): TaskRef[] {
+		const note = this.byId.get(id);
+		if (!note) return [];
+		const out: TaskRef[] = [];
+		for (const [otherId, f] of this.byId) {
+			if (otherId === id) continue;
+			const fm = this.app.metadataCache.getFileCache(f)?.frontmatter ?? {};
+			const hit = asList(fm.blockedBy).some(
+				(l) => this.resolveLink(l, f.path) === note,
+			);
+			if (hit) out.push(this.taskRef(f, note.path));
+		}
+		return out;
+	}
+
+	async addBlocker(id: string, blocker: TFile): Promise<void> {
+		const note = this.byId.get(id);
+		if (!note || blocker === note) return;
+		const link = this.linkTo(blocker, note.path);
+		this.selfWrites.add(note.path);
+		await this.app.fileManager.processFrontMatter(note, (front) => {
+			const list = asList(front.blockedBy);
+			if (!list.some((l) => this.resolveLink(l, note.path) === blocker)) {
+				list.push(link);
+			}
+			front.blockedBy = list;
+		});
+	}
+
+	async removeBlocker(id: string, link: string): Promise<void> {
+		const note = this.byId.get(id);
+		if (!note) return;
+		this.selfWrites.add(note.path);
+		await this.app.fileManager.processFrontMatter(note, (front) => {
+			front.blockedBy = asList(front.blockedBy).filter((l) => l !== link);
+		});
+	}
+
+	isProject(file: TFile): boolean {
+		if (file.extension !== "md") return false;
+		if (this.isTaskNotePath(file.path)) return false;
+		if (file.path.startsWith(this.projectsFolder + "/")) return true;
+		const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
+		return fm?.type === "project";
+	}
+
+	listProjects(): TFile[] {
+		return this.app.vault
+			.getMarkdownFiles()
+			.filter((f) => this.isProject(f))
+			.sort((a, b) => a.basename.localeCompare(b.basename));
+	}
+
+	projectFields(file: TFile): Record<string, unknown> {
+		return {
+			...(this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}),
+		};
+	}
+
+	projectIcon(file: TFile): string {
+		const icon = this.app.metadataCache.getFileCache(file)?.frontmatter?.icon;
+		return typeof icon === "string" ? icon.trim() : "";
+	}
+
+	async setProjectIcon(file: TFile, icon: string | null): Promise<void> {
+		await this.setFrontmatter(file, "icon", icon || null);
+	}
+
+	projectForLink(linktext: string, sourcePath: string): TFile | null {
+		const path = linktext.split("|")[0].split("#")[0].trim();
+		if (!path) return null;
+		const file = this.app.metadataCache.getFirstLinkpathDest(path, sourcePath);
+		return file && this.isProject(file) ? file : null;
+	}
+
+	tasksForProject(project: TFile): TaskSnapshot[] {
+		return this.allTasks().filter(
+			(t) => this.resolveLink(t.frontmatter.project, t.file.path) === project,
+		);
+	}
+
+	subprojects(project: TFile): TFile[] {
+		return this.listProjects().filter(
+			(p) =>
+				p !== project &&
+				this.resolveLink(this.projectFields(p).parent, p.path) === project,
+		);
+	}
+
+	async setProject(id: string, project: TFile | null): Promise<void> {
+		const note = this.byId.get(id);
+		if (!note) return;
+		await this.setFrontmatter(
+			note,
+			"project",
+			project ? this.linkTo(project, note.path) : null,
+		);
+	}
+
+	async createProject(
+		name: string,
+		fields: { parent?: TFile | null; icon?: string } = {},
+	): Promise<TFile> {
+		await this.ensureFolder(this.projectsFolder);
+		const path = this.uniquePath(
+			this.projectsFolder,
+			name.replace(/[\\/:*?"<>|#^[\]]/g, "").trim() || "Project",
+		);
+		const lines = [
+			"---",
+			"type: project",
+			"status: active",
+		];
+		if (fields.icon) lines.push(`icon: ${yamlString(fields.icon)}`);
+		if (fields.parent) {
+			lines.push(`parent: ${yamlString(this.linkTo(fields.parent, path))}`);
+		}
+		lines.push(
+			`dateCreated: ${localIsoNow()}`,
+			"tags:",
+			"  - project",
+			"---",
+			"",
+			"",
+		);
+		return this.app.vault.create(path, lines.join("\n"));
+	}
+
+	async addTaskToProject(
+		project: TFile,
+		text: string,
+	): Promise<string | null> {
+		const body = text.trim();
+		if (!body) return null;
+		const today = await this.dailyNote(localDate());
+		const id = await this.createNote(today, `new:${body}`, body, "", "", {
+			project: this.linkTo(project, normalizePath(`${this.folder}/x.md`)),
+		});
+		if (!id) return null;
+		await this.editLines(today, (lines) =>
+			this.insertIntoTodo(lines, [`- [ ] ${body} ^${id}`]),
+		);
+		return id;
+	}
+}

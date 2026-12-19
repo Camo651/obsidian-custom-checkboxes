@@ -1,5 +1,6 @@
-import { Plugin } from "obsidian";
+import { MarkdownView, Plugin, TFile } from "obsidian";
 import { Prec } from "@codemirror/state";
+import type { EditorView } from "@codemirror/view";
 import { createElement } from "react";
 
 import { SettingsStore } from "./src/state/SettingsStore";
@@ -14,12 +15,36 @@ import {
 } from "./src/obsidian/livePreview";
 import { processReadingView } from "./src/obsidian/readingView";
 import { CustomCheckboxSettingTab } from "./src/obsidian/settingsTab";
+import { buildTaskEditorExtensions,
+	makeTaskNotesAtSelection,
+	promoteCheckboxAt, } from "./src/obsidian/taskEditor";
+import { TASK_VIEW_TYPE, TaskSidebarView } from "./src/obsidian/TaskSidebarView";
+import { TaskNoteService } from "./src/tasks/TaskNoteService";
+import { TaskPanelController } from "./src/tasks/TaskPanelController";
+import { childrenText, parseTaskLine } from "./src/tasks/taskLine";
+import { ProjectPickerModal } from "./src/obsidian/pickers";
+import { ProjectPageManager } from "./src/obsidian/projectPage";
+import {
+	buildProjectLinkExtension,
+	processProjectLinks,
+	refreshProjectLinks,
+} from "./src/obsidian/projectLinks";
+import { EmojiPickerModal } from "./src/obsidian/emojiPicker";
+import { buildProjectFrontmatterExtension } from "./src/obsidian/projectFrontmatter";
+import {
+	buildTaskLinkExtension,
+	processTaskLinks,
+	refreshTaskIcons,
+	TaskLinkClicks,
+} from "./src/obsidian/taskLinks";
 
 /** Plugin entry point. Owns the lifecycle and wires services to the React tree. */
 export default class CustomCheckboxesPlugin extends Plugin {
 	private services!: AppServices;
 	private menuRoot: MountedRoot | null = null;
 	private menuHost: HTMLElement | null = null;
+	private projectPages: ProjectPageManager | null = null;
+	private projectIcons = new Map<string, string>();
 
 	async onload() {
 		this.services = await this.buildServices();
@@ -29,6 +54,7 @@ export default class CustomCheckboxesPlugin extends Plugin {
 			new CustomCheckboxSettingTab(this.app, this, this.services),
 		);
 		this.registerIntegrations();
+		this.registerTaskNotes();
 	}
 
 	async onunload() {
@@ -37,17 +63,38 @@ export default class CustomCheckboxesPlugin extends Plugin {
 		this.menuRoot = null;
 		this.menuHost?.remove();
 		this.menuHost = null;
+		this.services?.taskPanel.setHost(null);
+		this.projectPages?.destroy();
+		this.projectPages = null;
 	}
 
 	/** Build the singleton service bag consumed by every React tree. */
+	private rerenderPreviews(): void {
+		for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+			const view = leaf.view;
+			if (view instanceof MarkdownView && view.getMode() === "preview") {
+				view.previewMode.rerender(true);
+			}
+		}
+	}
+
 	private async buildServices(): Promise<AppServices> {
 		const raw = await this.loadData();
 		const settings = SettingsStore.hydrate(raw, async (s) => {
 			await this.saveData(s);
 		});
-		const checkbox = new CheckboxService(this.app);
 		const menu = new MenuService();
-		return { app: this.app, settings, checkbox, menu };
+		const tasks = new TaskNoteService(this.app, settings);
+		const checkbox = new CheckboxService(
+			this.app,
+			(lines, index) => tasks.sortAround(lines, index),
+			{
+				read: (id) => tasks.charForId(id),
+				write: (id, char) => tasks.setStatusChar(id, char),
+			},
+		);
+		const taskPanel = new TaskPanelController();
+		return { app: this.app, settings, checkbox, menu, tasks, taskPanel };
 	}
 
 	/** Mount the singleton MenuRoot into body so any checkbox can open a menu. */
@@ -79,5 +126,273 @@ export default class CustomCheckboxesPlugin extends Plugin {
 				Prec.highest(buildEditorEventHandlers()),
 			);
 		}
+	}
+
+	private registerTaskNotes(): void {
+		const { tasks, taskPanel } = this.services;
+		const pages = new ProjectPageManager(this.services);
+		this.projectPages = pages;
+
+		this.registerView(
+			TASK_VIEW_TYPE,
+			(leaf) => new TaskSidebarView(leaf, this.services),
+		);
+		taskPanel.setHost({
+			open: () => void this.revealTaskView(),
+			isOpen: () =>
+				this.app.workspace.getLeavesOfType(TASK_VIEW_TYPE).length > 0,
+		});
+
+		this.registerEditorExtension(buildTaskEditorExtensions(this.services));
+		this.registerEditorExtension(
+			buildProjectLinkExtension(tasks, (target, sourcePath, newLeaf) => {
+				void this.app.workspace.openLinkText(target, sourcePath, newLeaf);
+			}),
+		);
+		this.registerEditorExtension(buildProjectFrontmatterExtension());
+		this.registerEditorExtension(buildTaskLinkExtension(this.services));
+		this.registerMarkdownPostProcessor((el, ctx) =>
+			processTaskLinks(this.services, el, ctx),
+		);
+		const clicks = new TaskLinkClicks(this.services, (id) => {
+			const file = tasks.getFile(id);
+			if (file) void this.app.workspace.getLeaf(false).openFile(file);
+		});
+		this.register(() => clicks.destroy());
+		const capture = { capture: true };
+		this.registerDomEvent(document, "mousedown", clicks.onMouseDown, capture);
+		this.registerDomEvent(document, "mouseup", clicks.onMouseUp, capture);
+		this.registerDomEvent(document, "click", clicks.onClick, capture);
+		this.registerDomEvent(document, "dblclick", clicks.onDblClick, capture);
+		this.registerDomEvent(document, "touchstart", clicks.onTouchStart, {
+			capture: true,
+			passive: true,
+		});
+		this.registerDomEvent(document, "touchend", clicks.onTouchEnd, {
+			capture: true,
+			passive: false,
+		});
+		const promoteSelector = ".cm-line.ccb-plain-task .ccb-checkbox";
+		const onShiftKey = (ev: KeyboardEvent) => {
+			document.body.toggleClass("ccb-shift", ev.shiftKey);
+		};
+		this.registerDomEvent(document, "keydown", onShiftKey, capture);
+		this.registerDomEvent(document, "keyup", onShiftKey, capture);
+		this.registerDomEvent(window, "blur", () =>
+			document.body.removeClass("ccb-shift"),
+		);
+		const swallowShift = (ev: MouseEvent) => {
+			if (!ev.shiftKey || !this.services.settings.getState().enableTaskNotes) {
+				return;
+			}
+			const target = ev.target as HTMLElement | null;
+			const box = target?.closest<HTMLElement>(promoteSelector);
+			if (!box) return;
+			ev.preventDefault();
+			ev.stopPropagation();
+			if (ev.type === "click") promoteCheckboxAt(this.services, box);
+		};
+		for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"] as const) {
+			this.registerDomEvent(document, type, swallowShift, capture);
+		}
+		let iconFrame: number | null = null;
+		this.register(
+			tasks.subscribe(() => {
+				if (iconFrame != null) return;
+				iconFrame = window.requestAnimationFrame(() => {
+					iconFrame = null;
+					refreshTaskIcons(this.services);
+				});
+			}),
+		);
+		this.registerMarkdownPostProcessor((el, ctx) =>
+			processProjectLinks(tasks, el, ctx),
+		);
+
+		this.app.workspace.onLayoutReady(() => {
+			tasks.rebuildIndex();
+			this.rerenderPreviews();
+			let firstResolve = true;
+			this.registerEvent(
+				this.app.metadataCache.on("changed", (file, _data, cache) =>
+					tasks.onMetadataChanged(file, cache),
+				),
+			);
+			this.registerEvent(
+				this.app.metadataCache.on("resolved", () => {
+					tasks.rebuildIndex();
+					if (firstResolve) {
+						firstResolve = false;
+						this.rerenderPreviews();
+					}
+				}),
+			);
+			this.registerEvent(
+				this.app.vault.on("modify", (file) => tasks.onModified(file)),
+			);
+			this.registerEvent(
+				this.app.vault.on("delete", (file) => tasks.onDeleted(file)),
+			);
+			this.registerEvent(
+				this.app.vault.on("rename", () => tasks.onRenamed()),
+			);
+			this.registerEvent(
+				this.app.workspace.on("file-open", () => pages.refreshAll()),
+			);
+			this.registerEvent(
+				this.app.workspace.on("layout-change", () => pages.refreshAll()),
+			);
+			this.registerEvent(
+				this.app.workspace.on("active-leaf-change", () => pages.refreshAll()),
+			);
+			this.registerEvent(
+				this.app.vault.on("rename", () => pages.refreshAll()),
+			);
+			this.registerEvent(
+				this.app.metadataCache.on("changed", (file) => {
+					if (file.extension !== "md" || tasks.isTaskNotePath(file.path)) {
+						return;
+					}
+					pages.refreshAll();
+					this.onProjectMaybeChanged(file);
+				}),
+			);
+			for (const p of tasks.listProjects()) {
+				this.projectIcons.set(p.path, tasks.projectIcon(p));
+			}
+			pages.refreshAll();
+		});
+
+		this.addCommand({
+			id: "open-task-panel",
+			name: "Open task panel",
+			callback: () => void this.revealTaskView(),
+		});
+
+		this.addCommand({
+			id: "new-project",
+			name: "New project",
+			callback: () =>
+				new ProjectPickerModal(this.app, tasks, null, (file) => {
+					if (file) void this.app.workspace.getLeaf(false).openFile(file);
+				}).open(),
+		});
+
+		this.addCommand({
+			id: "set-project-icon",
+			name: "Set this project's icon",
+			checkCallback: (checking) => {
+				const file = this.app.workspace.getActiveFile();
+				if (!file || !tasks.isProject(file)) return false;
+				if (!checking) {
+					new EmojiPickerModal(this.app, tasks.projectIcon(file), (emoji) => {
+						void tasks.setProjectIcon(file, emoji);
+					}).open();
+				}
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "make-task-note",
+			name: "Make this line a task note",
+			editorCheckCallback: (checking, editor) => {
+				if (!this.services.settings.getState().enableTaskNotes) return false;
+				const file = this.app.workspace.getActiveFile();
+				if (file && tasks.isTaskNotePath(file.path)) return false;
+				const view = (editor as unknown as { cm?: EditorView }).cm;
+				if (!view) return false;
+				if (!checking) makeTaskNotesAtSelection(this.services, view);
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "convert-tasks-in-note",
+			name: "Turn every task in this note into a task note",
+			checkCallback: (checking) => {
+				const file = this.app.workspace.getActiveFile();
+				if (!file || file.extension !== "md") return false;
+				if (tasks.isTaskNotePath(file.path)) return false;
+				if (!checking) void this.convertAllInFile(file);
+				return true;
+			},
+		});
+	}
+
+	private onProjectMaybeChanged(file: TFile): void {
+		const { tasks } = this.services;
+		const icon = tasks.isProject(file) ? tasks.projectIcon(file) : null;
+		const before = this.projectIcons.get(file.path);
+		if (icon === null && before === undefined) return;
+		if (icon === before) return;
+		if (icon === null) this.projectIcons.delete(file.path);
+		else this.projectIcons.set(file.path, icon);
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			const view = leaf.view;
+			if (!(view instanceof MarkdownView)) return;
+			const cm = (view.editor as unknown as { cm?: EditorView }).cm;
+			cm?.dispatch({ effects: refreshProjectLinks.of(null) });
+			if (view.getMode() === "preview") view.previewMode.rerender(true);
+		});
+	}
+
+	private async revealTaskView(): Promise<void> {
+		const { workspace } = this.app;
+		let leaf = workspace.getLeavesOfType(TASK_VIEW_TYPE)[0];
+		if (!leaf) {
+			const right = workspace.getRightLeaf(false);
+			if (!right) return;
+			await right.setViewState({ type: TASK_VIEW_TYPE, active: false });
+			leaf = right;
+		}
+		await workspace.revealLeaf(leaf);
+	}
+
+	private async convertAllInFile(file: TFile): Promise<void> {
+		const { tasks } = this.services;
+		const content = await this.app.vault.read(file);
+		const created = new Map<string, string>();
+		const all = content.split("\n");
+		for (let i = 0; i < all.length; i++) {
+			const text = all[i];
+			const parsed = parseTaskLine(text);
+			if (!parsed || parsed.id || !parsed.body || created.has(text)) {
+				continue;
+			}
+			const id = await tasks.createNote(
+				file,
+				text,
+				parsed.body,
+				parsed.char,
+				childrenText(all, i),
+			);
+			if (id) created.set(text, id);
+		}
+		if (created.size === 0) return;
+		const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+		if (view?.file === file && view.getMode() === "source") {
+			const editor = view.editor;
+			for (let i = 0; i < editor.lineCount(); i++) {
+				const line = editor.getLine(i);
+				const id = created.get(line);
+				if (id) {
+					editor.setLine(i, tasks.linkLine(line, id));
+					created.delete(line);
+				}
+			}
+			return;
+		}
+		await this.app.vault.process(file, (current) =>
+			current
+				.split("\n")
+				.map((line) => {
+					const id = created.get(line);
+					if (!id) return line;
+					created.delete(line);
+					return tasks.linkLine(line, id);
+				})
+				.join("\n"),
+		);
 	}
 }

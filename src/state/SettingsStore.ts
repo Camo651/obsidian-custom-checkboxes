@@ -9,6 +9,7 @@ import {
 	normalizeChar,
 	parseVariant,
 	readBoolean,
+	readString,
 } from "../utils";
 
 type Listener = () => void;
@@ -80,6 +81,27 @@ export class SettingsStore {
 				obj.enableBounceAnimation,
 				DEFAULT_SETTINGS.enableBounceAnimation,
 			),
+			enableTaskNotes: readBoolean(
+				obj.enableTaskNotes,
+				DEFAULT_SETTINGS.enableTaskNotes,
+			),
+			taskNotesFolder:
+				readString(obj.taskNotesFolder).trim() ||
+				DEFAULT_SETTINGS.taskNotesFolder,
+			autoCreateTaskNotes: readBoolean(
+				obj.autoCreateTaskNotes,
+				DEFAULT_SETTINGS.autoCreateTaskNotes,
+			),
+			projectsFolder:
+				readString(obj.projectsFolder).trim() ||
+				DEFAULT_SETTINGS.projectsFolder,
+			sortTasksByStatus: readBoolean(
+				obj.sortTasksByStatus,
+				DEFAULT_SETTINGS.sortTasksByStatus,
+			),
+			statusSortOrder:
+				readString(obj.statusSortOrder) ||
+				DEFAULT_SETTINGS.statusSortOrder,
 		};
 		return new SettingsStore(merged, persist, debounceMs);
 	}

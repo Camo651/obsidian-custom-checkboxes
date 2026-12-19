@@ -34,6 +34,12 @@ export interface CustomCheckboxesSettings {
 	enableLivePreview: boolean;
 	/** Play a bounce animation on the icon whenever a checkbox's character changes. */
 	enableBounceAnimation: boolean;
+	enableTaskNotes: boolean;
+	taskNotesFolder: string;
+	autoCreateTaskNotes: boolean;
+	projectsFolder: string;
+	sortTasksByStatus: boolean;
+	statusSortOrder: string;
 }
 
 /** The duration of a long press to open the menu. */
@@ -67,6 +73,12 @@ export const DEFAULT_SETTINGS: CustomCheckboxesSettings = {
 	enableReadingView: true,
 	enableLivePreview: true,
 	enableBounceAnimation: true,
+	enableTaskNotes: true,
+	taskNotesFolder: "Tasks",
+	autoCreateTaskNotes: false,
+	projectsFolder: "Projects",
+	sortTasksByStatus: true,
+	statusSortOrder: "x-p/! ?>vs+",
 };
 
 /** Matches a task list line:  - [x] something */
@@ -89,5 +101,10 @@ export type LiveIconTarget = {
 	iconEl?: HTMLElement;
 }
 
+export type TaskIconTarget = {
+	kind: "task";
+	id: string;
+}
+
 /** A target for a checkbox click. */
-export type IconTarget = ReadingIconTarget | LiveIconTarget;
+export type IconTarget = ReadingIconTarget | LiveIconTarget | TaskIconTarget;
