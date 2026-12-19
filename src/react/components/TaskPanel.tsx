@@ -220,7 +220,7 @@ export function RenderedText({
 	return <div ref={ref} className={className} onClick={onClick} />;
 }
 
-function TitleField({
+export function TitleField({
 	value,
 	path,
 	component,
@@ -377,7 +377,7 @@ export function SectionHead({
 	);
 }
 
-function TaskView({
+export function TaskDetails({
 	snap,
 	component,
 }: {
@@ -404,20 +404,18 @@ function TaskView({
 		(b) => !(variantMap.get(b.char)?.completed ?? false),
 	);
 	const isDone = variant?.completed ?? false;
-	const setChar = (c: string) => void tasks.setStatusChar(id, c);
+	const parent = tasks.parentTaskOf(id);
+	const pickParent = () =>
+		new TaskPickerModal(
+			app,
+			tasks,
+			new Set([id, ...tasks.descendantsOf(snap.file)]),
+			(t) => void tasks.setParentTask(id, t.file),
+			"Pick the parent task",
+		).open();
 
 	return (
-		<div className="ccb-task-panel">
-			<div className="ccb-task-header">
-				<StatusIcon char={char} onPick={setChar} large />
-				<TitleField
-					value={asString(fm.title) || snap.file.basename}
-					path={path}
-					component={component}
-					onCommit={(t) => void tasks.setTitle(id, t)}
-				/>
-			</div>
-
+		<>
 			{!isDone && openBlockers.length > 0 && (
 				<div className="ccb-task-banner">
 					Blocked by {openBlockers.length} open{" "}
@@ -507,6 +505,25 @@ function TaskView({
 						</button>
 					</span>
 				</Prop>
+				<Prop label="Parent task" icon="corner-left-up">
+					<span className="ccb-task-inline">
+						{parent ? (
+							<TaskRow
+								task={parent}
+								onRemove={() => void tasks.setParentTask(id, null)}
+							/>
+						) : (
+							<span className="ccb-task-muted">None</span>
+						)}
+						<button
+							className="clickable-icon ccb-edit-btn"
+							aria-label="Change parent task"
+							onClick={pickParent}
+						>
+							<Icon name="pencil" />
+						</button>
+					</span>
+				</Prop>
 				{asList(fm.context).length > 0 && (
 					<Prop label="Context" icon="history">
 						<RenderedText
@@ -580,6 +597,81 @@ function TaskView({
 				</>
 			)}
 
+		</>
+	);
+}
+
+export function SubtaskList({ snap }: { snap: TaskSnapshot }) {
+	const app = useApp();
+	const tasks = useTaskNotes();
+	const subtasks = tasks.subtasksOf(snap.file);
+	const exclude = new Set([
+		snap.id,
+		...tasks.ancestorsOf(snap.id),
+		...subtasks.map((t) => t.id),
+	]);
+	return (
+		<>
+			<SectionHead title="Subtasks">
+				<span
+					className="ccb-task-add"
+					onClick={() =>
+						new TaskPickerModal(
+							app,
+							tasks,
+							exclude,
+							(t) => void tasks.setParentTask(t.id, snap.file),
+							"Pick a task to make a subtask of this one",
+						).open()
+					}
+				>
+					+ Add
+				</span>
+			</SectionHead>
+			<div className="ccb-task-list">
+				{subtasks.length === 0 ? (
+					<div className="ccb-task-empty">No subtasks.</div>
+				) : (
+					subtasks.map((t) => (
+						<TaskRow
+							key={t.file.path}
+							task={tasks.taskRef(t.file, snap.file.path)}
+							onRemove={() => void tasks.setParentTask(t.id, null)}
+						/>
+					))
+				)}
+			</div>
+		</>
+	);
+}
+
+function TaskView({
+	snap,
+	component,
+}: {
+	snap: TaskSnapshot;
+	component: Component;
+}) {
+	const app = useApp();
+	const tasks = useTaskNotes();
+	const id = snap.id;
+	const fm = snap.frontmatter;
+	const path = snap.file.path;
+	const char = tasks.charOf(fm);
+
+	return (
+		<div className="ccb-task-panel">
+			<div className="ccb-task-header">
+				<StatusIcon char={char} onPick={(c) => void tasks.setStatusChar(id, c)} large />
+				<TitleField
+					value={asString(fm.title) || snap.file.basename}
+					path={path}
+					component={component}
+					onCommit={(t) => void tasks.setTitle(id, t)}
+				/>
+			</div>
+			<TaskDetails snap={snap} component={component} />
+			<SubtaskList snap={snap} />
 			<SectionHead title="Notes">
 				<button
 					className="clickable-icon ccb-task-open"

@@ -1196,3 +1196,159 @@ body.ccb-shift .cm-line.ccb-plain-task:has(.ccb-checkbox:hover) {
 body.ccb-shift .cm-line.ccb-plain-task .ccb-checkbox:hover {
   cursor: pointer;
 }
+
+.ccb-task-page-title {
+  align-items: center;
+  margin-bottom: var(--size-4-3);
+}
+
+.ccb-task-page-title .ccb-task-title {
+  font-size: var(--inline-title-size, 2em);
+  font-weight: var(--inline-title-weight, 700);
+  line-height: var(--inline-title-line-height, 1.2);
+}
+
+.ccb-task-page-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  margin-bottom: var(--size-4-4);
+}
+
+.ccb-project-prop-value .ccb-task-ref {
+  padding: 0 4px 0 0;
+}
+
+.ccb-projects-view {
+  padding: var(--size-4-6) var(--size-4-8);
+}
+
+.ccb-projects-dashboard {
+  max-width: var(--file-line-width, 760px);
+  margin: 0 auto;
+}
+
+.ccb-projects-dash-title {
+  font-size: var(--inline-title-size, 2em);
+  font-weight: var(--inline-title-weight, 700);
+}
+
+.ccb-projects-dash-sub {
+  margin-bottom: var(--size-4-4);
+}
+
+.ccb-tree-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+  margin-bottom: var(--size-4-2);
+}
+
+.ccb-tree-title {
+  font-weight: var(--font-semibold);
+}
+
+.ccb-tree-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-3);
+  margin-left: auto;
+}
+
+.ccb-tree-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ccb-tree-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 4px;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  padding-right: 4px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.ccb-tree-row:hover {
+  background: var(--background-modifier-hover);
+}
+
+.ccb-tree-row.is-finished {
+  opacity: 0.6;
+}
+
+.ccb-tree-toggle {
+  width: 16px;
+  flex: 0 0 16px;
+  display: inline-flex;
+  cursor: pointer;
+  color: var(--text-muted);
+  transition: transform 120ms ease;
+}
+
+.ccb-tree-toggle.is-leaf {
+  cursor: default;
+}
+
+.ccb-tree-toggle.is-collapsed {
+  transform: rotate(-90deg);
+}
+
+.ccb-tree-name {
+  flex: 1 1 160px;
+  min-width: 120px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-weight: var(--font-medium);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ccb-tree-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ccb-tree-stats {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.ccb-tree-status {
+  flex: 0 0 auto;
+  font-size: var(--font-ui-smaller);
+}
+
+.ccb-tree-progress {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 120px;
+  font-size: var(--font-ui-smaller);
+}
+
+.ccb-tree-progress .ccb-project-progress-bar {
+  width: 72px;
+}
+
+.ccb-tree-meta {
+  flex: 0 0 auto;
+  display: inline-flex;
+  gap: 6px;
+}
+
+.ccb-name-input {
+  width: 100%;
+}

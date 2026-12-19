@@ -53,6 +53,15 @@ export interface SourceLocation {
 	text: string;
 }
 
+export interface ProjectStats {
+	total: number;
+	closed: number;
+	inProgress: number;
+	overdue: number;
+	projects: number;
+	nextDeadline: string;
+}
+
 export const PROJECT_STATUSES = [
 	"idea",
 	"planned",
@@ -428,9 +437,12 @@ export class TaskNoteService {
 			`status: ${statusForChar(char, variants)}`,
 			`scheduled: ${scheduled ?? ""}`,
 			`project: ${project ? yamlString(project) : ""}`,
+		];
+		if (extra.parent) lines.push(`parent: ${yamlString(extra.parent)}`);
+		lines.push(
 			"blockedBy: []",
 			`dateCreated: ${localIsoNow(now)}`,
-		];
+		);
 		if (isCompletedChar(char, variants)) {
 			lines.push(`completedDate: ${localDate(now)}`);
 		}
@@ -1084,6 +1096,48 @@ export class TaskNoteService {
 		);
 	}
 
+	projectStats(project: TFile): ProjectStats {
+		const variants = this.variants();
+		const stats: ProjectStats = {
+			total: 0,
+			closed: 0,
+			inProgress: 0,
+			overdue: 0,
+			projects: 0,
+			nextDeadline: "",
+		};
+		const today = localDate();
+		const seen = new Set<TFile>();
+		const walk = (p: TFile) => {
+			if (seen.has(p)) return;
+			seen.add(p);
+			stats.projects++;
+			for (const t of this.tasksForProject(p)) {
+				const char = this.charOf(t.frontmatter);
+				const closed = isCompletedChar(char, variants);
+				stats.total++;
+				if (closed) stats.closed++;
+				if (char === "/") stats.inProgress++;
+				const by = String(t.frontmatter.completeBy ?? t.frontmatter.due ?? "");
+				if (!closed && by && by < today) stats.overdue++;
+				if (!closed && by && by >= today && (!stats.nextDeadline || by < stats.nextDeadline)) {
+					stats.nextDeadline = by;
+				}
+			}
+			for (const c of this.subprojects(p)) walk(c);
+		};
+		walk(project);
+		stats.projects--;
+		return stats;
+	}
+
+	rootProjects(): TFile[] {
+		return this.listProjects().filter((p) => {
+			const parent = this.resolveLink(this.projectFields(p).parent, p.path);
+			return !parent || parent === p || !this.isProject(parent);
+		});
+	}
+
 	async createProject(
 		name: string,
 		fields: { parent?: TFile | null; icon?: string } = {},
@@ -1124,9 +1178,195 @@ export class TaskNoteService {
 			project: this.linkTo(project, normalizePath(`${this.folder}/x.md`)),
 		});
 		if (!id) return null;
+		const created = this.byId.get(id);
+		if (!created) return id;
 		await this.editLines(today, (lines) =>
-			this.insertIntoTodo(lines, [`- [ ] ${body} ^${id}`]),
+			this.insertIntoTodo(lines, [`- [[${this.linkTarget(created)}]]`]),
 		);
 		return id;
+	}
+
+	parentTaskOf(id: string): TaskRef | null {
+		const note = this.byId.get(id);
+		if (!note) return null;
+		const fm = this.app.metadataCache.getFileCache(note)?.frontmatter ?? {};
+		const parent = this.resolveLink(fm.parent, note.path);
+		if (!parent || parent === note || !this.idOf(parent)) return null;
+		return { ...this.taskRef(parent, note.path), link: String(fm.parent) };
+	}
+
+	subtasksOf(file: TFile): TaskSnapshot[] {
+		return this.allTasks().filter(
+			(t) =>
+				t.file !== file &&
+				this.resolveLink(t.frontmatter.parent, t.file.path) === file,
+		);
+	}
+
+	ancestorsOf(id: string): Set<string> {
+		const out = new Set<string>();
+		let current = this.parentTaskOf(id);
+		while (current?.id && !out.has(current.id)) {
+			out.add(current.id);
+			current = this.parentTaskOf(current.id);
+		}
+		return out;
+	}
+
+	descendantsOf(file: TFile): Set<string> {
+		const out = new Set<string>();
+		const walk = (f: TFile) => {
+			for (const t of this.subtasksOf(f)) {
+				if (out.has(t.id)) continue;
+				out.add(t.id);
+				walk(t.file);
+			}
+		};
+		walk(file);
+		return out;
+	}
+
+	async setParentTask(id: string, parent: TFile | null): Promise<void> {
+		const note = this.byId.get(id);
+		if (!note || parent === note) return;
+		if (parent) {
+			const parentId = this.idOf(parent);
+			if (!parentId || this.descendantsOf(note).has(parentId)) return;
+		}
+		await this.setFrontmatter(
+			note,
+			"parent",
+			parent ? this.linkTo(parent, note.path) : null,
+		);
+	}
+
+	async addSubtask(parent: TFile, text: string): Promise<string | null> {
+		const body = text.trim();
+		if (!body) return null;
+		const fm = this.app.metadataCache.getFileCache(parent)?.frontmatter ?? {};
+		const project = this.resolveLink(fm.project, parent.path);
+		const at = normalizePath(`${this.folder}/x.md`);
+		const today = await this.dailyNote(localDate());
+		const id = await this.createNote(today, `new:${body}`, body, "", "", {
+			parent: this.linkTo(parent, at),
+			...(project ? { project: this.linkTo(project, at) } : {}),
+		});
+		if (!id) return null;
+		const created = this.byId.get(id);
+		if (!created) return id;
+		await this.editLines(today, (lines) =>
+			this.insertIntoTodo(lines, [`- [[${this.linkTarget(created)}]]`]),
+		);
+		return id;
+	}
+
+	private async moveInto(file: TFile, folder: string): Promise<TFile> {
+		if (file.parent?.path === folder) return file;
+		await this.ensureFolder(folder);
+		const path = this.uniquePath(folder, file.basename, file);
+		await this.app.fileManager.renameFile(file, path);
+		return file;
+	}
+
+	async convertToProject(file: TFile): Promise<TFile> {
+		const id = this.idOf(file);
+		const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+		const variants = this.variants();
+		const char = this.charOf(fm);
+		const status = char === "-" ? "dropped"
+			: isCompletedChar(char, variants) ? "done"
+			: char === "s" || char === "v" ? "paused"
+			: char === "" || char === "+" || char === "?" ? "planned"
+			: "active";
+		const subtasks = id ? this.subtasksOf(file) : [];
+		const parentProject = this.resolveLink(fm.project, file.path);
+		await this.moveInto(file, this.projectsFolder);
+		this.selfWrites.add(file.path);
+		await this.app.fileManager.processFrontMatter(file, (front) => {
+			for (const key of [
+				"taskId", "title", "status", "scheduled", "notBefore", "notBeforeReason",
+				"completeByReason", "project", "parent", "blockedBy", "completedDate",
+				"context", "priority", "due", "projects", "contexts",
+			]) {
+				delete front[key];
+			}
+			front.type = "project";
+			front.status = id ? status : PROJECT_STATUSES.includes(String(fm.status)) ? fm.status : "active";
+			if (parentProject && parentProject !== file) {
+				front.parent = this.linkTo(parentProject, file.path);
+			}
+			if (!front.dateCreated) front.dateCreated = localIsoNow();
+			const tags = asList(front.tags).filter((t) => t !== "task");
+			if (!tags.includes("project")) tags.push("project");
+			front.tags = tags;
+		});
+		for (const t of subtasks) {
+			this.selfWrites.add(t.file.path);
+			await this.app.fileManager.processFrontMatter(t.file, (front) => {
+				delete front.parent;
+				front.project = this.linkTo(file, t.file.path);
+			});
+		}
+		this.rebuildIndex();
+		return file;
+	}
+
+	async convertToTask(file: TFile): Promise<TFile> {
+		const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+		const wasProject = this.isProject(file);
+		const members = wasProject ? this.tasksForProject(file) : [];
+		const children = wasProject ? this.subprojects(file) : [];
+		const parentProject = wasProject ? this.resolveLink(fm.parent, file.path) : null;
+		const status = String(fm.status ?? "");
+		const wanted: Record<string, string> = {
+			done: "x",
+			dropped: "-",
+			active: "/",
+			paused: "v",
+			idea: "s",
+		};
+		const char = this.variants().some((v) => v.character === wanted[status])
+			? wanted[status]
+			: "";
+		const title = file.basename;
+		await this.moveInto(file, this.folder);
+		const id = makeTaskId((x) => this.byId.has(x));
+		this.selfWrites.add(file.path);
+		await this.app.fileManager.processFrontMatter(file, (front) => {
+			for (const key of ["type", "icon", "parent", "kind"]) delete front[key];
+			const keep = { ...front };
+			for (const key of Object.keys(front)) delete front[key];
+			front.taskId = id;
+			front.title = title;
+			front.status = statusForChar(char, this.variants());
+			front.scheduled = keep.scheduled ?? null;
+			front.project = parentProject ? this.linkTo(parentProject, file.path) : null;
+			front.blockedBy = [];
+			front.dateCreated = keep.dateCreated ?? localIsoNow();
+			if (isCompletedChar(char, this.variants())) front.completedDate = localDate();
+			for (const [k, v] of Object.entries(keep)) {
+				if (!(k in front) && k !== "status" && k !== "tags") front[k] = v;
+			}
+			const tags = asList(keep.tags).filter((t) => t !== "project");
+			if (!tags.includes("task")) tags.push("task");
+			front.tags = tags;
+		});
+		this.byId.set(id, file);
+		for (const t of members) {
+			this.selfWrites.add(t.file.path);
+			await this.app.fileManager.processFrontMatter(t.file, (front) => {
+				front.parent = this.linkTo(file, t.file.path);
+				front.project = parentProject ? this.linkTo(parentProject, t.file.path) : null;
+			});
+		}
+		for (const p of children) {
+			this.selfWrites.add(p.path);
+			await this.app.fileManager.processFrontMatter(p, (front) => {
+				if (parentProject) front.parent = this.linkTo(parentProject, p.path);
+				else delete front.parent;
+			});
+		}
+		this.rebuildIndex();
+		return file;
 	}
 }

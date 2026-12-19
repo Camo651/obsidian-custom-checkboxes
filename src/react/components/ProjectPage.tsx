@@ -12,6 +12,7 @@ import {
 } from "./TaskPanel";
 import { ProjectChip, ProjectIcon } from "./ProjectChip";
 import { Icon, Prop } from "./Props";
+import { ProjectTree } from "./ProjectTree";
 import { plainTitle } from "../../tasks/taskLine";
 import {
 	PROJECT_STATUSES,
@@ -20,7 +21,7 @@ import {
 import { ProjectPickerModal } from "../../obsidian/pickers";
 import { EmojiPickerModal } from "../../obsidian/emojiPicker";
 
-export type ProjectTab = "overview" | "tasks";
+export type ProjectTab = "overview" | "tasks" | "subprojects";
 
 export class ProjectPageState {
 	tab: ProjectTab = "overview";
@@ -121,12 +122,16 @@ function PageTitle({ file }: { file: TFile }) {
 	);
 }
 
-function Tabs({
+export function Tabs({
 	state,
 	taskCount,
+	tasksLabel = "Tasks",
+	subprojectCount,
 }: {
 	state: ProjectPageState;
 	taskCount: number;
+	tasksLabel?: string;
+	subprojectCount?: number;
 }) {
 	const tab = (id: ProjectTab, label: string, icon: string, count?: number) => (
 		<button
@@ -141,7 +146,9 @@ function Tabs({
 	return (
 		<div className="ccb-project-tabs" role="tablist">
 			{tab("overview", "Overview", "file-text")}
-			{tab("tasks", "Tasks", "list-checks", taskCount)}
+			{tab("tasks", tasksLabel, "list-checks", taskCount)}
+			{subprojectCount != null &&
+				tab("subprojects", "Subprojects", "git-fork", subprojectCount)}
 		</div>
 	);
 }
@@ -333,7 +340,17 @@ function TaskLine({ snap }: { snap: TaskSnapshot }) {
 	);
 }
 
-function TasksTab({ file, all }: { file: TFile; all: TaskSnapshot[] }) {
+export function TasksTab({
+	all,
+	onAdd,
+	placeholder,
+	empty,
+}: {
+	all: TaskSnapshot[];
+	onAdd: (text: string) => void;
+	placeholder: string;
+	empty: string;
+}) {
 	const tasks = useTaskNotes();
 	const variantMap = useVariantMap();
 	const [draft, setDraft] = useState("");
@@ -367,7 +384,7 @@ function TasksTab({ file, all }: { file: TFile; all: TaskSnapshot[] }) {
 		const text = draft.trim();
 		if (!text) return;
 		setDraft("");
-		void tasks.addTaskToProject(file, text);
+		onAdd(text);
 	};
 
 	return (
@@ -376,7 +393,7 @@ function TasksTab({ file, all }: { file: TFile; all: TaskSnapshot[] }) {
 				<Icon name="plus" />
 				<input
 					value={draft}
-					placeholder="New task (goes on today's note)"
+					placeholder={placeholder}
 					enterKeyHint="done"
 					onChange={(e) => setDraft(e.target.value)}
 					onKeyDown={(e) => {
@@ -385,10 +402,7 @@ function TasksTab({ file, all }: { file: TFile; all: TaskSnapshot[] }) {
 				/>
 			</div>
 			{ordered.length === 0 && (
-				<div className="ccb-task-empty ccb-project-empty">
-					No tasks in this project yet. Add one above, or set the project from
-					a task's sidebar.
-				</div>
+				<div className="ccb-task-empty ccb-project-empty">{empty}</div>
 			)}
 			{ordered.map(([c, list]) => {
 				const variant = variantMap.get(c);
@@ -438,11 +452,22 @@ export function ProjectPage({
 	return (
 		<div className="ccb-project-page-head">
 			<PageTitle file={file} />
-			<Tabs state={state} taskCount={all.length} />
-			{state.tab === "overview" ? (
+			<Tabs
+				state={state}
+				taskCount={all.length}
+				subprojectCount={tasks.subprojects(file).length}
+			/>
+			{state.tab === "subprojects" ? (
+				<ProjectTree parent={file} />
+			) : state.tab === "overview" ? (
 				<Overview file={file} state={state} component={component} all={all} />
 			) : (
-				<TasksTab file={file} all={all} />
+				<TasksTab
+					all={all}
+					onAdd={(text) => void tasks.addTaskToProject(file, text)}
+					placeholder="New task (goes on today's note)"
+					empty="No tasks in this project yet. Add one above, or set the project from a task's sidebar."
+				/>
 			)}
 		</div>
 	);

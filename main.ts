@@ -1,4 +1,4 @@
-import { MarkdownView, Plugin, TFile } from "obsidian";
+import { MarkdownView, Notice, Plugin, TFile } from "obsidian";
 import { Prec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { createElement } from "react";
@@ -24,6 +24,7 @@ import { TaskPanelController } from "./src/tasks/TaskPanelController";
 import { childrenText, parseTaskLine } from "./src/tasks/taskLine";
 import { ProjectPickerModal } from "./src/obsidian/pickers";
 import { ProjectPageManager } from "./src/obsidian/projectPage";
+import { PROJECTS_VIEW_TYPE, ProjectsView } from "./src/obsidian/ProjectsView";
 import {
 	buildProjectLinkExtension,
 	processProjectLinks,
@@ -136,6 +137,13 @@ export default class CustomCheckboxesPlugin extends Plugin {
 		this.registerView(
 			TASK_VIEW_TYPE,
 			(leaf) => new TaskSidebarView(leaf, this.services),
+		);
+		this.registerView(
+			PROJECTS_VIEW_TYPE,
+			(leaf) => new ProjectsView(leaf, this.services),
+		);
+		this.addRibbonIcon("folder-kanban", "Open projects dashboard", () =>
+			void this.openProjectsView(),
 		);
 		taskPanel.setHost({
 			open: () => void this.revealTaskView(),
@@ -270,6 +278,12 @@ export default class CustomCheckboxesPlugin extends Plugin {
 		});
 
 		this.addCommand({
+			id: "open-projects-dashboard",
+			name: "Open projects dashboard",
+			callback: () => void this.openProjectsView(),
+		});
+
+		this.addCommand({
 			id: "new-project",
 			name: "New project",
 			callback: () =>
@@ -308,6 +322,54 @@ export default class CustomCheckboxesPlugin extends Plugin {
 		});
 
 		this.addCommand({
+			id: "convert-note-to-task",
+			name: "Convert this note to a task",
+			checkCallback: (checking) => {
+				if (!this.services.settings.getState().enableTaskNotes) return false;
+				const file = this.app.workspace.getActiveFile();
+				if (!file || file.extension !== "md" || tasks.idOf(file)) return false;
+				if (tasks.isDailyNote(file)) return false;
+				if (!checking) {
+					const moved = tasks.isProject(file)
+						? tasks.tasksForProject(file).length
+						: 0;
+					void tasks.convertToTask(file).then(() => {
+						pages.refreshAll();
+						new Notice(
+							moved
+								? `${file.basename} is now a task, with ${moved} subtask${moved === 1 ? "" : "s"}.`
+								: `${file.basename} is now a task.`,
+						);
+					});
+				}
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "convert-note-to-project",
+			name: "Convert this note to a project",
+			checkCallback: (checking) => {
+				if (!this.services.settings.getState().enableTaskNotes) return false;
+				const file = this.app.workspace.getActiveFile();
+				if (!file || file.extension !== "md" || tasks.isProject(file)) return false;
+				if (tasks.isDailyNote(file)) return false;
+				if (!checking) {
+					const moved = tasks.idOf(file) ? tasks.subtasksOf(file).length : 0;
+					void tasks.convertToProject(file).then(() => {
+						pages.refreshAll();
+						new Notice(
+							moved
+								? `${file.basename} is now a project, with ${moved} task${moved === 1 ? "" : "s"}.`
+								: `${file.basename} is now a project.`,
+						);
+					});
+				}
+				return true;
+			},
+		});
+
+		this.addCommand({
 			id: "convert-tasks-in-note",
 			name: "Turn every task in this note into a task note",
 			checkCallback: (checking) => {
@@ -318,6 +380,13 @@ export default class CustomCheckboxesPlugin extends Plugin {
 				return true;
 			},
 		});
+	}
+
+	private async openProjectsView(): Promise<void> {
+		const existing = this.app.workspace.getLeavesOfType(PROJECTS_VIEW_TYPE)[0];
+		const leaf = existing ?? this.app.workspace.getLeaf("tab");
+		if (!existing) await leaf.setViewState({ type: PROJECTS_VIEW_TYPE, active: true });
+		void this.app.workspace.revealLeaf(leaf);
 	}
 
 	private onProjectMaybeChanged(file: TFile): void {

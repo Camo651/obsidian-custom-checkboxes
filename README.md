@@ -47,8 +47,11 @@ Every checkbox task can have its own note, in the style of TaskNotes, while the 
 - **Sidebar** — click a task's title to open it: the status icon (click, shift-click, right-click or long-press) and title, then a property list like the project page: "Scheduled" (moves the task to that day's daily note), "Can't start before" and "Complete by" with a reason each, and project (the pencil opens a picker with each project's icon and status, plus "No project"); then blocked by, blocks and the body.
 - **Sorted by status** — when a task's status changes, the run of tasks around it re-sorts: done, cancelled, in PR, in progress, important, open, unsure, reschedule, deprioritized, someday, suggested. Subtasks move with their parent and sort among themselves. A blank line ends a run, so anything below one stays where you put it. The order is a setting.
 - **Projects** — notes in `Projects/` (or with `type: project`) are projects with `status`, `icon`, `parent` and `completeBy`. A project note opens as a project page: its icon and title, then an Overview tab (properties above the note's text) and a Tasks tab (every task in the project, grouped by status). Click the icon to pick an emoji. Tasks written inside a project note belong to it.
+- **Subtasks** — a task can have one parent task (`parent: "[[Task]]"`). Set it with "Parent task" in the sidebar, or add subtasks from the parent's sidebar. Opening a task note shows a task page: status and title, then an Overview tab (its properties above the note's text) and a Subtasks tab (its subtasks grouped by status, with a box to add a new one to today's note; new subtasks take the parent's project).
+- **Projects dashboard** — "Open projects dashboard" (also in the ribbon) shows every project as a tree under its parent, each with status, progress (closed of total tasks, counting subprojects), tasks in progress, late tasks and the next deadline, and a "New project" button. Finished projects are hidden until you ask. A project page's Subprojects tab shows the same tree for just that project, with a "New subproject" button.
+- **Converting** — "Convert this note to a task" and "Convert this note to a project" turn the open note into the other kind and move it to the tasks or projects folder. A project's tasks become the new task's subtasks, and a task's subtasks become the new project's tasks. Status carries over (done stays done, dropped stays cancelled).
 - **Project links** — `[[Project]]` links show the project's emoji and a soft highlight, in Live Preview and Reading view.
-- **Commands** — "Open task panel", "New project", "Set this project's icon", "Turn every task in this note into a task note".
+- **Commands** — "Open task panel", "Open projects dashboard", "New project", "Convert this note to a task", "Convert this note to a project", "Set this project's icon", "Turn every task in this note into a task note".
 
 Task note frontmatter:
 
@@ -62,6 +65,7 @@ notBeforeReason: Waiting on the wood delivery
 completeBy: 2026-12-31
 completeByReason: Guests arrive Jan 1
 project: "[[Bookshelves]]"
+parent: "[[Build the bookshelf]]"
 blockedBy:
   - "[[Buy plywood]]"
 dateCreated: 2026-12-18T15:10:00-05:00

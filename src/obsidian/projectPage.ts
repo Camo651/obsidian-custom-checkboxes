@@ -3,6 +3,7 @@ import { Component, MarkdownView, type TFile, type WorkspaceLeaf } from "obsidia
 import type { AppServices } from "../react/contexts";
 import { mountReact, type MountedRoot } from "../react/mountReact";
 import { ProjectPage, ProjectPageState } from "../react/components/ProjectPage";
+import { TaskPage } from "../react/components/TaskPage";
 import type { EditorView } from "@codemirror/view";
 import { hideFrontmatter, isFrontmatterHidden } from "./projectFrontmatter";
 
@@ -20,6 +21,7 @@ interface ViewEntry {
 	observer: MutationObserver;
 	frame: number | null;
 	unsubscribe: () => void;
+	kind: "project" | "task";
 }
 
 const PAGE_CLASS = "ccb-project-page";
@@ -49,19 +51,24 @@ export class ProjectPageManager {
 
 	private refresh(leaf: WorkspaceLeaf, view: MarkdownView): void {
 		const file = view.file;
+		const tasks = this.services.tasks;
 		const isProject =
 			!!file &&
 			this.services.settings.getState().enableTaskNotes &&
-			this.services.tasks.isProject(file);
+			(tasks.isProject(file) || !!tasks.idOf(file));
 		const entry = this.entries.get(leaf);
 		if (!isProject || !file) {
 			if (entry) this.detach(leaf);
 			return;
 		}
-		if (entry && (entry.view !== view || entry.path !== file.path)) {
+		const kind = tasks.idOf(file) ? "task" : "project";
+		if (
+			entry &&
+			(entry.view !== view || entry.path !== file.path || entry.kind !== kind)
+		) {
 			this.detach(leaf);
 		}
-		const current = this.entries.get(leaf) ?? this.attach(leaf, view, file);
+		const current = this.entries.get(leaf) ?? this.attach(leaf, view, file, kind);
 		this.ensureHosts(current);
 	}
 
@@ -74,7 +81,12 @@ export class ProjectPageManager {
 		return state;
 	}
 
-	private attach(leaf: WorkspaceLeaf, view: MarkdownView, file: TFile): ViewEntry {
+	private attach(
+		leaf: WorkspaceLeaf,
+		view: MarkdownView,
+		file: TFile,
+		kind: "project" | "task",
+	): ViewEntry {
 		const state = this.stateFor(file.path);
 		const entry: ViewEntry = {
 			view,
@@ -84,6 +96,7 @@ export class ProjectPageManager {
 			observer: new MutationObserver(() => this.schedule(entry)),
 			frame: null,
 			unsubscribe: state.subscribe(() => this.applyClasses(entry)),
+			kind,
 		};
 		entry.observer.observe(view.contentEl, { childList: true, subtree: true });
 		this.entries.set(leaf, entry);
@@ -104,6 +117,7 @@ export class ProjectPageManager {
 			PAGE_CLASS,
 			"ccb-tab-tasks",
 			"ccb-show-raw-props",
+			"ccb-task-page",
 		);
 		this.syncFrontmatter(entry.view, false);
 	}
@@ -125,7 +139,8 @@ export class ProjectPageManager {
 	private applyClasses(entry: ViewEntry): void {
 		const el = entry.view.containerEl;
 		el.addClass(PAGE_CLASS);
-		el.toggleClass("ccb-tab-tasks", entry.state.tab === "tasks");
+		el.toggleClass("ccb-task-page", entry.kind === "task");
+		el.toggleClass("ccb-tab-tasks", entry.state.tab !== "overview");
 		el.toggleClass("ccb-show-raw-props", entry.state.showRawProperties);
 		this.syncFrontmatter(entry.view, !entry.state.showRawProperties);
 	}
@@ -180,7 +195,11 @@ export class ProjectPageManager {
 			const root = mountReact(
 				host,
 				this.services,
-				createElement(ProjectPage, { file, state: entry.state, component }),
+				createElement(entry.kind === "task" ? TaskPage : ProjectPage, {
+					file,
+					state: entry.state,
+					component,
+				}),
 			);
 			entry.mounts.push({ host, root, component });
 		}
