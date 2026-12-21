@@ -10,14 +10,14 @@ export class CheckboxService {
 		private sortLines: (lines: string[], index: number) => string[] = (l) =>
 			l,
 		private taskStatus: {
-			read: (id: string) => string;
-			write: (id: string, char: string) => Promise<void>;
+			read: (id: string, date?: string | null) => string;
+			write: (id: string, char: string, date?: string | null) => Promise<void>;
 		} | null = null,
 	) {}
 
 	/** Read the current bracketed character from the target, or `null` if it can't be resolved. */
 	async readChar(target: IconTarget): Promise<string | null> {
-		if (target.kind === "task") return this.taskStatus?.read(target.id) ?? null;
+		if (target.kind === "task") return this.taskStatus?.read(target.id, target.date) ?? null;
 		if (target.kind === "live") {
 			const num = target.getLineNumber();
 			if (num == null) return null;
@@ -36,7 +36,7 @@ export class CheckboxService {
 	/** Write `nextChar` into the brackets at the target. Empty string means unchecked. */
 	async writeChar(target: IconTarget, nextChar: string): Promise<void> {
 		if (target.kind === "task") {
-			await this.taskStatus?.write(target.id, nextChar);
+			await this.taskStatus?.write(target.id, nextChar, target.date);
 			return;
 		}
 		const charForFile = nextChar === "" ? " " : nextChar;

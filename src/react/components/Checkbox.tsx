@@ -29,7 +29,8 @@ export function Checkbox({ initialChar, target }: CheckboxProps) {
 	useEffect(() => {
 		if (target.kind !== "task") return;
 		const id = target.id;
-		return tasks.subscribe(() => setChar(tasks.charForId(id)));
+		const date = target.date;
+		return tasks.subscribe(() => setChar(tasks.charForId(id, date)));
 	}, [target, tasks]);
 
 	const persistKey = useMemo(() => {

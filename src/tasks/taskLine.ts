@@ -26,15 +26,28 @@ export interface ParsedTaskLine {
 
 const LINKED_LINE_REGEX = /^(\s*[-*+]\s+)(\[\[[^\]\n]+\]\])\s*$/;
 
-let statusResolver: (id: string) => string = () => "";
+let statusResolver: (id: string, date: string | null) => string = () => "";
+let lineDate: string | null = null;
 let titleResolver: (id: string) => string = () => "";
 
 export function setTaskTitleResolver(resolve: (id: string) => string): void {
 	titleResolver = resolve;
 }
 
-export function setTaskStatusResolver(resolve: (id: string) => string): void {
+export function setTaskStatusResolver(
+	resolve: (id: string, date: string | null) => string,
+): void {
 	statusResolver = resolve;
+}
+
+export function withLineDate<T>(date: string | null, fn: () => T): T {
+	const prev = lineDate;
+	lineDate = date;
+	try {
+		return fn();
+	} finally {
+		lineDate = prev;
+	}
 }
 
 const LINK_BODY_REGEX = /^\[\[([^\]|#\n]+)(?:\|([^\]\n]*))?\]\]$/;
@@ -87,7 +100,7 @@ function parseLinkedLine(text: string): ParsedTaskLine | null {
 	if (!linked) return null;
 	return {
 		prefix: m[1],
-		char: statusResolver(linked.id),
+		char: statusResolver(linked.id, lineDate),
 		body: plainTitle(titleResolver(linked.id)) || linked.link.alias,
 		id: linked.id,
 		markerStart: null,

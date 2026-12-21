@@ -1352,3 +1352,34 @@ body.ccb-shift .cm-line.ccb-plain-task .ccb-checkbox:hover {
 .ccb-name-input {
   width: 100%;
 }
+
+.ccb-recurrence-days {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.ccb-recurrence-days button {
+	padding: 2px 8px;
+}
+
+.ccb-recurrence-num {
+	width: 64px;
+}
+
+.ccb-recurrence-preview {
+	margin: 12px 0 4px;
+	padding: 8px 12px;
+	border-radius: var(--radius-m);
+	background: var(--background-secondary);
+}
+
+.ccb-recurrence-summary {
+	font-weight: var(--font-semibold);
+}
+
+.ccb-task-history {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}

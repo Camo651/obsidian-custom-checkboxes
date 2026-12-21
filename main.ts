@@ -91,8 +91,8 @@ export default class CustomCheckboxesPlugin extends Plugin {
 			this.app,
 			(lines, index) => tasks.sortAround(lines, index),
 			{
-				read: (id) => tasks.charForId(id),
-				write: (id, char) => tasks.setStatusChar(id, char),
+				read: (id, date) => tasks.charForId(id, date),
+				write: (id, char, date) => tasks.setStatusChar(id, char, date),
 			},
 		);
 		const taskPanel = new TaskPanelController();
@@ -233,6 +233,7 @@ export default class CustomCheckboxesPlugin extends Plugin {
 					if (firstResolve) {
 						firstResolve = false;
 						this.rerenderPreviews();
+						if (tasks.enabled) void tasks.recurrence.dailyPass();
 					}
 				}),
 			);
@@ -244,6 +245,24 @@ export default class CustomCheckboxesPlugin extends Plugin {
 			);
 			this.registerEvent(
 				this.app.vault.on("rename", () => tasks.onRenamed()),
+			);
+			this.registerEvent(
+				this.app.vault.on("create", (file) => {
+					if (!tasks.enabled || !(file instanceof TFile)) return;
+					if (!tasks.isDailyNote(file)) return;
+					window.setTimeout(
+						() => void tasks.recurrence.onDailyNoteCreated(file),
+						1500,
+					);
+				}),
+			);
+			window.setTimeout(() => {
+				if (tasks.enabled) void tasks.recurrence.dailyPass();
+			}, 3000);
+			this.registerInterval(
+				window.setInterval(() => {
+					if (tasks.enabled) tasks.recurrence.tick();
+				}, 60_000),
 			);
 			const graphIcons = new GraphIcons(this.app, tasks);
 			this.register(() => graphIcons.destroy());

@@ -7,6 +7,7 @@ import {
 	TFile,
 } from "obsidian";
 import type { SettingsStore } from "../state/SettingsStore";
+import { RecurrenceService } from "./RecurrenceService";
 import {
 	charForStatus,
 	childEnd,
@@ -30,6 +31,7 @@ import {
 	withChar,
 	withTaskLink,
 } from "./taskLine";
+import { isRecurring, lineChar, parseSeries } from "./recurrence";
 
 type Listener = () => void;
 
@@ -145,19 +147,23 @@ export class TaskNoteService {
 	private pendingCreates = new Map<string, Promise<string | null>>();
 	private editing = new Set<string>();
 	private selfWrites = new Set<string>();
+	readonly recurrence: RecurrenceService;
 
 	constructor(
 		private app: App,
 		private settings: SettingsStore,
 	) {
+		this.recurrence = new RecurrenceService(app, this);
 		setTaskLinkResolver((target) => this.idForTarget(target));
-		setTaskStatusResolver((id) => this.charForId(id));
+		setTaskStatusResolver((id, date) => this.charForId(id, date));
 		setTaskTitleResolver((id) => this.titleForId(id));
 	}
 
 	private statusOverride = new Map<string, string>();
 
-	charForId(id: string): string {
+	charForId(id: string, date: string | null = null): string {
+		const recurring = this.recurrence.charFor(id, date);
+		if (recurring != null) return recurring;
 		const override = this.statusOverride.get(id);
 		if (override != null) return override;
 		const file = this.byId.get(id);
@@ -257,7 +263,10 @@ export class TaskNoteService {
 				}
 			}
 			const changedId = cache.frontmatter?.taskId;
-			if (typeof changedId === "string") this.statusOverride.delete(changedId);
+			if (typeof changedId === "string") {
+				this.statusOverride.delete(changedId);
+				this.recurrence.clearOverrides(changedId);
+			}
 			this.indexFile(file, cache);
 		}
 		this.notify();
@@ -359,6 +368,10 @@ export class TaskNoteService {
 	}
 
 	charOf(fm: Record<string, unknown>): string {
+		const series = parseSeries(fm);
+		if (series) {
+			return lineChar(series, null, localDate(), this.recurrence.closed);
+		}
 		return charForStatus(String(fm.status ?? "open"), this.variants()) ?? "";
 	}
 
@@ -522,7 +535,7 @@ export class TaskNoteService {
 			if (!completed && fm.completedDate) removals.push("completedDate");
 		}
 		if ("source" in fm) removals.push("source");
-		if (newDate && fm.scheduled !== newDate) {
+		if (newDate && fm.scheduled !== newDate && !isRecurring(fm)) {
 			const old = typeof fm.scheduled === "string" ? fm.scheduled : "";
 			const oldNote = old
 				? this.app.vault.getAbstractFileByPath(this.dailyNotePath(old))
@@ -738,7 +751,15 @@ export class TaskNoteService {
 		await this.syncLine(loc.file, id, loc.text);
 	}
 
-	async setStatusChar(id: string, char: string): Promise<void> {
+	async setStatusChar(
+		id: string,
+		char: string,
+		date: string | null = null,
+	): Promise<void> {
+		if (this.recurrence.isRecurring(id)) {
+			await this.recurrence.setInstanceChar(id, char, date);
+			return;
+		}
 		const found = await this.findSource(id);
 		const linked = found ? parseTaskLine(found.text)?.linked ?? false : false;
 		if (found && !linked) {
@@ -797,6 +818,20 @@ export class TaskNoteService {
 		});
 		await this.maybeRename(note, clean);
 		this.notify();
+	}
+
+	async patchFrontmatter(
+		file: TFile,
+		fn: (front: Record<string, unknown>) => void,
+	): Promise<void> {
+		this.selfWrites.add(file.path);
+		await this.app.fileManager.processFrontMatter(file, fn);
+	}
+
+	dateForPath(path: string): string | null {
+		const file = this.app.vault.getAbstractFileByPath(path);
+		if (!(file instanceof TFile) || !this.isDailyNote(file)) return null;
+		return dateFromNoteName(file.basename);
 	}
 
 	async setField(id: string, key: string, value: unknown): Promise<void> {
@@ -947,7 +982,7 @@ export class TaskNoteService {
 
 	async setScheduled(id: string, date: string | null): Promise<void> {
 		const note = this.byId.get(id);
-		if (!note) return;
+		if (!note || this.recurrence.isRecurring(id)) return;
 		if (!date) {
 			await this.setField(id, "scheduled", null);
 			return;

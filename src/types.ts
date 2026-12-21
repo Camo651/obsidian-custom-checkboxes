@@ -104,6 +104,7 @@ export type LiveIconTarget = {
 export type TaskIconTarget = {
 	kind: "task";
 	id: string;
+	date?: string | null;
 }
 
 /** A target for a checkbox click. */

@@ -18,7 +18,7 @@ import { decoratedRanges } from "./ranges";
 import type { AppServices } from "../react/contexts";
 import { DEFAULT_SVG_EMPTY } from "../icons";
 import { sanitizeSvg } from "../utils";
-import { parseTaskLine, plainTitle } from "../tasks/taskLine";
+import { parseTaskLine, plainTitle, withLineDate } from "../tasks/taskLine";
 import { createElement } from "react";
 import { Checkbox } from "../react/components/Checkbox";
 import { mountReact, type MountedRoot } from "../react/mountReact";
@@ -28,13 +28,17 @@ const WIKILINK = /(!?)\[\[([^\]\n]+?)\]\]/g;
 const TAP_MS = 300;
 const MOVE_PX = 10;
 
-function charFor(services: AppServices, id: string): string {
-	return services.tasks.charForId(id);
+function charFor(services: AppServices, id: string, date: string | null = null): string {
+	return services.tasks.charForId(id, date);
 }
 
 const roots = new WeakMap<HTMLElement, MountedRoot>();
 
-export function mountTaskCheckbox(services: AppServices, id: string): HTMLElement {
+export function mountTaskCheckbox(
+	services: AppServices,
+	id: string,
+	date: string | null = null,
+): HTMLElement {
 	const host = createSpan({ cls: "ccb-linked-checkbox" });
 	roots.set(
 		host,
@@ -42,8 +46,8 @@ export function mountTaskCheckbox(services: AppServices, id: string): HTMLElemen
 			host,
 			services,
 			createElement(Checkbox, {
-				initialChar: charFor(services, id),
-				target: { kind: "task", id },
+				initialChar: charFor(services, id, date),
+				target: { kind: "task", id, date },
 			}),
 			true,
 		),
@@ -132,6 +136,7 @@ export function processTaskLinks(
 		const href = a.getAttribute("data-href") ?? a.getAttribute("href") ?? "";
 		const target = href.split("#")[0];
 		const id = target ? services.tasks.idForTarget(target, ctx.sourcePath) : null;
+		const date = services.tasks.dateForPath(ctx.sourcePath);
 		if (!id) return;
 		a.dataset.taskId = id;
 		a.addClass("ccb-task-link");
@@ -146,7 +151,7 @@ export function processTaskLinks(
 			const pill = createSpan({ cls: "ccb-linked-pill" });
 			a.replaceWith(pill);
 			a.addClass("ccb-linked-title");
-			pill.append(mountTaskCheckbox(services, id), a);
+			pill.append(mountTaskCheckbox(services, id, date), a);
 			return;
 		}
 		a.addClass("ccb-task-pill");
@@ -193,17 +198,18 @@ class LinkedCheckboxWidget extends WidgetType {
 	constructor(
 		private services: AppServices,
 		private id: string,
+		private date: string | null,
 	) {
 		super();
 	}
 
 	eq(other: LinkedCheckboxWidget): boolean {
-		return other.id === this.id;
+		return other.id === this.id && other.date === this.date;
 	}
 
 	toDOM(): HTMLElement {
 		const part = createSpan({ cls: "ccb-linked-pill ccb-linked-pill-start" });
-		part.append(mountTaskCheckbox(this.services, this.id));
+		part.append(mountTaskCheckbox(this.services, this.id, this.date));
 		return part;
 	}
 
@@ -259,6 +265,7 @@ function buildDecorations(
 	if (!view.state.field(editorLivePreviewField, false)) return empty;
 	const file = view.state.field(editorInfoField, false)?.file;
 	const sourcePath = file instanceof TFile ? file.path : "";
+	const date = services.tasks.dateForPath(sourcePath);
 	const doc = view.state.doc;
 	for (const { from, to } of decoratedRanges(view)) {
 		const text = doc.sliceString(from, to);
@@ -272,13 +279,13 @@ function buildDecorations(
 			const id = services.tasks.idForTarget(target, sourcePath);
 			if (!id) continue;
 			const line = doc.lineAt(start);
-			const parsed = parseTaskLine(line.text);
+			const parsed = withLineDate(date, () => parseTaskLine(line.text));
 			const title = titleFor(services, id);
 			if (parsed?.linked && parsed.id === id) {
 				const bullet = line.from + parsed.prefix.search(/[-*+]/);
 				const linkStart = line.from + parsed.prefix.length;
 				const box = Decoration.replace({
-					widget: new LinkedCheckboxWidget(services, id),
+					widget: new LinkedCheckboxWidget(services, id, date),
 				});
 				const name = Decoration.replace({
 					widget: new LinkedTitleWidget(id, title),
@@ -290,7 +297,7 @@ function buildDecorations(
 				continue;
 			}
 			const deco = Decoration.replace({
-				widget: new TaskPillWidget(services, id, title, charFor(services, id)),
+				widget: new TaskPillWidget(services, id, title, charFor(services, id, date)),
 			});
 			builder.add(start, end, deco);
 			atomic.add(start, end, deco);

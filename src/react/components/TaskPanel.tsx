@@ -26,6 +26,14 @@ import {
 import { ProjectChip } from "./ProjectChip";
 import { Icon, Prop } from "./Props";
 import { ProjectPickerModal, TaskPickerModal } from "../../obsidian/pickers";
+import { RecurrenceModal } from "../../obsidian/recurrenceModal";
+import {
+	describeMode,
+	describeRule,
+	parseSeries,
+	streak,
+} from "../../tasks/recurrence";
+import { localDate } from "../../tasks/TaskNoteService";
 
 interface TaskPanelProps {
 	component: Component;
@@ -56,6 +64,11 @@ const KNOWN_KEYS = new Set([
 	"type",
 	"kind",
 	"parent",
+	"recurrence",
+	"recurrenceMode",
+	"recurrenceStart",
+	"recurrenceEnd",
+	"instances",
 ]);
 
 export function asString(v: unknown): string {
@@ -405,6 +418,18 @@ export function TaskDetails({
 	);
 	const isDone = variant?.completed ?? false;
 	const parent = tasks.parentTaskOf(id);
+	const series = parseSeries(fm);
+	const editRepeat = () =>
+		new RecurrenceModal(
+			app,
+			plainTitle(asString(fm.title) || snap.file.basename),
+			fm,
+			localDate(),
+			series != null,
+			series?.status === "paused",
+			(s) => void tasks.recurrence.setRecurrence(id, s),
+			(p) => void tasks.recurrence.setPaused(id, p),
+		).open();
 	const pickParent = () =>
 		new TaskPickerModal(
 			app,
@@ -429,13 +454,45 @@ export function TaskDetails({
 			)}
 
 			<div className="ccb-project-props ccb-task-props">
-				<Prop label="Scheduled" icon="calendar">
-					<DatePicker
-						value={scheduled}
-						placeholder="Pick a day"
-						onChange={(d) => void tasks.setScheduled(id, d)}
-					/>
+				<Prop label="Repeats" icon="repeat">
+					<span className="ccb-task-inline">
+						{series ? (
+							<span className="ccb-task-stack">
+								<span>
+									{describeRule(series.rule)}
+									{series.end ? `, until ${formatDay(series.end)}` : ""}
+									{series.status === "paused" ? " (paused)" : ""}
+									{series.status === "ended" ? " (ended)" : ""}
+								</span>
+								<span className="ccb-task-muted">{describeMode(series.mode)}</span>
+							</span>
+						) : (
+							<span className="ccb-task-muted">Doesn't repeat</span>
+						)}
+						<button
+							className="clickable-icon ccb-edit-btn"
+							aria-label="Change how this repeats"
+							onClick={editRepeat}
+						>
+							<Icon name="pencil" />
+						</button>
+					</span>
 				</Prop>
+				{series ? (
+					<Prop label="Next" icon="calendar">
+						<span className={scheduled ? "" : "ccb-task-muted"}>
+							{scheduled ? formatDay(scheduled) : "Nothing coming up"}
+						</span>
+					</Prop>
+				) : (
+					<Prop label="Scheduled" icon="calendar">
+						<DatePicker
+							value={scheduled}
+							placeholder="Pick a day"
+							onChange={(d) => void tasks.setScheduled(id, d)}
+						/>
+					</Prop>
+				)}
 				<Prop label="Can't start before" icon="hourglass">
 					<div className="ccb-task-stack">
 						<DatePicker
@@ -554,6 +611,32 @@ export function TaskDetails({
 					</Prop>
 				)}
 			</div>
+
+			{series && series.instances.length > 0 && (
+				<>
+					<SectionHead title="History">
+						<span className="ccb-task-muted">
+							{(() => {
+								const n = streak(series, tasks.recurrence.closed);
+								return n > 0 ? `${n} in a row` : "";
+							})()}
+						</span>
+					</SectionHead>
+					<div className="ccb-task-history">
+						{series.instances.slice(0, 12).map((e) => (
+							<div key={e.occurrence} className="ccb-task-ref">
+								<CheckboxIcon char={e.char} variant={variantMap.get(e.char)} interactive={false} />
+								<span className="ccb-task-ref-title">{formatDay(e.occurrence)}</span>
+								{e.date !== e.occurrence && (
+									<span className="ccb-task-muted ccb-task-ref-sub">
+										{formatDay(e.date)}
+									</span>
+								)}
+							</div>
+						))}
+					</div>
+				</>
+			)}
 
 			<SectionHead title="Blocked by">
 				<span
