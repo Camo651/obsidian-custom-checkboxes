@@ -8,30 +8,44 @@ import { formatDay } from "./DatePicker";
 import { NameModal } from "../../obsidian/pickers";
 
 const FINISHED = new Set(["done", "dropped"]);
+const STATUS_ORDER = ["active", "planned", "idea", "paused", "done", "dropped"];
+
+export type OpenProject = (file: TFile, newTab: boolean) => void;
+
+function statusRank(status: string): number {
+	const i = STATUS_ORDER.indexOf(status);
+	return i >= 0 ? i : STATUS_ORDER.indexOf("paused") + 0.5;
+}
+
+function byStatus(tasks: ReturnType<typeof useTaskNotes>, files: TFile[]): TFile[] {
+	const status = (f: TFile) => asString(tasks.projectFields(f).status) || "active";
+	return files
+		.slice()
+		.sort(
+			(a, b) =>
+				statusRank(status(a)) - statusRank(status(b)) ||
+				a.basename.localeCompare(b.basename),
+		);
+}
 
 function ProjectRow({
 	file,
 	depth,
-	showFinished,
 	trail,
+	open: openFile,
 }: {
 	file: TFile;
 	depth: number;
-	showFinished: boolean;
 	trail: Set<string>;
+	open: OpenProject;
 }) {
-	const app = useApp();
 	const tasks = useTaskNotes();
 	const [open, setOpen] = useState(depth < 1);
 	const status = asString(tasks.projectFields(file).status) || "active";
-	const children = tasks
-		.subprojects(file)
-		.filter((c) => !trail.has(c.path))
-		.filter(
-			(c) =>
-				showFinished ||
-				!FINISHED.has(asString(tasks.projectFields(c).status) || "active"),
-		);
+	const children = byStatus(
+		tasks,
+		tasks.subprojects(file).filter((c) => !trail.has(c.path)),
+	);
 	const stats = tasks.projectStats(file);
 	const pct = stats.total ? Math.round((stats.closed / stats.total) * 100) : 0;
 	const nextTrail = new Set(trail).add(file.path);
@@ -54,11 +68,7 @@ function ProjectRow({
 				</span>
 				<span
 					className="ccb-tree-name"
-					onClick={(ev) =>
-						void app.workspace
-							.getLeaf(ev.metaKey || ev.ctrlKey ? "tab" : false)
-							.openFile(file)
-					}
+					onClick={(ev) => openFile(file, ev.metaKey || ev.ctrlKey)}
 				>
 					<ProjectIcon file={file} />
 					<span className="ccb-tree-label">{file.basename}</span>
@@ -111,8 +121,8 @@ function ProjectRow({
 						key={c.path}
 						file={c}
 						depth={depth + 1}
-						showFinished={showFinished}
 						trail={nextTrail}
+						open={openFile}
 					/>
 				))}
 		</>
@@ -122,20 +132,21 @@ function ProjectRow({
 export function ProjectTree({
 	parent,
 	title,
+	open,
 }: {
 	parent: TFile | null;
 	title?: string;
+	open?: OpenProject;
 }) {
 	const app = useApp();
 	const tasks = useTaskNotes();
-	const [showFinished, setShowFinished] = useState(false);
-	const all = parent ? tasks.subprojects(parent) : tasks.rootProjects();
-	const roots = all.filter(
-		(p) =>
-			showFinished ||
-			!FINISHED.has(asString(tasks.projectFields(p).status) || "active"),
+	const openFile: OpenProject =
+		open ??
+		((file, newTab) => void app.workspace.getLeaf(newTab ? "tab" : false).openFile(file));
+	const roots = byStatus(
+		tasks,
+		parent ? tasks.subprojects(parent) : tasks.rootProjects(),
 	);
-	const hidden = all.length - roots.length;
 	const create = () =>
 		new NameModal(
 			app,
@@ -143,7 +154,7 @@ export function ProjectTree({
 			"Project name",
 			(name) => {
 				void tasks.createProject(name, { parent }).then((file) => {
-					if (!parent) void app.workspace.getLeaf(false).openFile(file);
+					if (!parent) openFile(file, false);
 				});
 			},
 		).open();
@@ -152,14 +163,6 @@ export function ProjectTree({
 			<div className="ccb-tree-head">
 				{title && <div className="ccb-tree-title">{title}</div>}
 				<div className="ccb-tree-actions">
-					{(hidden > 0 || showFinished) && (
-						<span
-							className="ccb-task-add"
-							onClick={() => setShowFinished(!showFinished)}
-						>
-							{showFinished ? "Hide finished" : `Show ${hidden} finished`}
-						</span>
-					)}
 					<button className="mod-cta ccb-tree-new" onClick={create}>
 						<Icon name="plus" />
 						{parent ? "New subproject" : "New project"}
@@ -176,8 +179,8 @@ export function ProjectTree({
 						key={p.path}
 						file={p}
 						depth={0}
-						showFinished={showFinished}
 						trail={new Set(parent ? [parent.path] : [])}
+						open={openFile}
 					/>
 				))
 			)}

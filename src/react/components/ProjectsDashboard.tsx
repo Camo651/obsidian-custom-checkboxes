@@ -1,9 +1,9 @@
 import { useTaskNotes } from "../contexts";
 import { useSettings } from "../hooks/useSettings";
 import { useTasksVersion } from "./TaskPanel";
-import { ProjectTree } from "./ProjectTree";
+import { type OpenProject, ProjectTree } from "./ProjectTree";
 
-export function ProjectsDashboard() {
+export function ProjectsDashboard({ onOpen }: { onOpen: OpenProject }) {
 	const tasks = useTaskNotes();
 	useSettings();
 	useTasksVersion();
@@ -17,7 +17,7 @@ export function ProjectsDashboard() {
 			<div className="ccb-task-muted ccb-projects-dash-sub">
 				{projects.length} projects · {open} tasks linked to a project
 			</div>
-			<ProjectTree parent={null} />
+			<ProjectTree parent={null} open={onOpen} />
 		</div>
 	);
 }

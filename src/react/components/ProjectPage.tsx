@@ -171,7 +171,6 @@ function Overview({
 	const status = asString(fm.status) || "active";
 	const completeBy = asString(fm.completeBy);
 	const parent = tasks.resolveProject(fm.parent, file.path);
-	const subs = tasks.subprojects(file);
 	const set = (key: string, value: unknown) =>
 		void tasks.setFrontmatter(file, key, value);
 	const closed = all.filter(
@@ -233,15 +232,6 @@ function Overview({
 					)}
 				</span>
 			</Prop>
-			{subs.length > 0 && (
-				<Prop label="Subprojects" icon="git-fork">
-					<span className="ccb-task-inline">
-						{subs.map((p) => (
-							<ProjectChip key={p.path} file={p} />
-						))}
-					</span>
-				</Prop>
-			)}
 			<Prop label="Progress" icon="chart-no-axes-column">
 				{all.length === 0 ? (
 					<span className="ccb-task-muted">No tasks yet</span>

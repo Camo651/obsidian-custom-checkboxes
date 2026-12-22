@@ -27,7 +27,6 @@ import {
 import { decoratedRanges } from "./ranges";
 import type { AppServices } from "../react/contexts";
 import {
-	ancestorTaskLines,
 	childrenText,
 	cleanMarkers,
 	findMarker,
@@ -363,8 +362,6 @@ function buildTaskTracker(services: AppServices) {
 	return ViewPlugin.fromClass(
 		class implements PluginValue {
 			private dirty = new Set<number>();
-			private bodyDirty = new Set<number>();
-			private bodyTimer: number | null = null;
 			private editingId: string | null = null;
 
 			constructor(private view: EditorView) {}
@@ -375,10 +372,6 @@ function buildTaskTracker(services: AppServices) {
 					for (const pos of this.dirty) {
 						next.add(update.changes.mapPos(pos, -1));
 					}
-					const nextBody = new Set<number>();
-					for (const pos of this.bodyDirty) {
-						nextBody.add(update.changes.mapPos(pos, -1));
-					}
 					const doc = update.state.doc;
 					const bodyEdit = update.transactions.some(
 						(tr) => tr.docChanged && !tr.annotation(markerWrite),
@@ -386,22 +379,17 @@ function buildTaskTracker(services: AppServices) {
 					const userEdit =
 						bodyEdit &&
 						!update.transactions.some((tr) => tr.annotation(sortWrite));
-					let touched = false;
 					if (bodyEdit) {
 						update.changes.iterChangedRanges((_fA, _tA, fromB, toB) => {
 							let pos = fromB;
 							while (pos <= toB && pos <= doc.length) {
 								const line = doc.lineAt(pos);
 								if (userEdit) next.add(line.from);
-								nextBody.add(line.from);
-								touched = true;
 								pos = line.to + 1;
 							}
 						});
 					}
 					this.dirty = next;
-					this.bodyDirty = nextBody;
-					if (touched) this.scheduleBodySync();
 				}
 				if (update.docChanged || update.selectionSet) {
 					this.trackEditing();
@@ -410,8 +398,6 @@ function buildTaskTracker(services: AppServices) {
 			}
 
 			destroy(): void {
-				if (this.bodyTimer != null) window.clearTimeout(this.bodyTimer);
-				this.syncBodies();
 				const prevEditing = this.editingId;
 				services.tasks.setEditing(prevEditing, null);
 				const file = fileOf(this.view);
@@ -483,40 +469,6 @@ function buildTaskTracker(services: AppServices) {
 				if (!prev || !file) return;
 				const text = this.lineTextFor(prev);
 				if (text != null) void services.tasks.syncLine(file, prev, text);
-			}
-
-			private scheduleBodySync(): void {
-				if (this.bodyTimer != null) window.clearTimeout(this.bodyTimer);
-				this.bodyTimer = window.setTimeout(() => {
-					this.bodyTimer = null;
-					this.syncBodies();
-				}, 700);
-			}
-
-			private syncBodies(): void {
-				if (this.bodyDirty.size === 0) return;
-				if (!services.settings.getState().enableTaskNotes) {
-					this.bodyDirty.clear();
-					return;
-				}
-				const doc = this.view.state.doc;
-				const lines = docLines(this.view);
-				const ids = new Map<string, number>();
-				for (const pos of this.bodyDirty) {
-					if (pos > doc.length) continue;
-					const index = doc.lineAt(pos).number - 1;
-					for (const a of ancestorTaskLines(lines, index)) {
-						const id = parseTaskLine(lines[a])?.id;
-						if (id && !ids.has(id)) ids.set(id, a);
-					}
-				}
-				this.bodyDirty.clear();
-				for (const [id, index] of ids) {
-					void services.tasks.setBodyFromLine(
-						id,
-						childrenText(lines, index),
-					);
-				}
 			}
 
 			flush(all: boolean): void {

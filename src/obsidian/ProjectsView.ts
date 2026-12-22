@@ -34,7 +34,12 @@ export class ProjectsView extends ItemView {
 		this.root = mountReact(
 			this.contentEl,
 			this.services,
-			createElement(ProjectsDashboard),
+			createElement(ProjectsDashboard, {
+				onOpen: (file, newTab) => {
+					const leaf = newTab ? this.app.workspace.getLeaf("tab") : this.leaf;
+					void leaf.openFile(file);
+				},
+			}),
 		);
 	}
 

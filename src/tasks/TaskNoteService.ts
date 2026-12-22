@@ -11,11 +11,9 @@ import { RecurrenceService } from "./RecurrenceService";
 import {
 	charForStatus,
 	childEnd,
-	childIndent,
 	childrenText,
 	dateFromNoteName,
 	dedent,
-	indentBody,
 	isCompletedChar,
 	makeTaskId,
 	normalizeBody,
@@ -143,7 +141,6 @@ export class TaskNoteService {
 	private byId = new Map<string, TFile>();
 	private listeners = new Set<Listener>();
 	private syncTimers = new Map<string, number>();
-	private noteTimers = new Map<string, number>();
 	private pendingCreates = new Map<string, Promise<string | null>>();
 	private editing = new Set<string>();
 	private selfWrites = new Set<string>();
@@ -296,12 +293,7 @@ export class TaskNoteService {
 		if (!this.enabled) return;
 		if (!(file instanceof TFile) || file.extension !== "md") return;
 		if (this.isTaskNotePath(file.path)) {
-			if (this.selfWrites.delete(file.path)) return;
-			if (!this.isOpenInEditor(file)) return;
-			this.debounce(this.noteTimers, file.path, 800, () => {
-				const id = this.idOf(file);
-				if (id) void this.pushBodyToLine(id);
-			});
+			this.selfWrites.delete(file.path);
 			return;
 		}
 		this.debounce(this.syncTimers, file.path, 600, () => {
@@ -324,16 +316,6 @@ export class TaskNoteService {
 				fn();
 			}, ms),
 		);
-	}
-
-	private isOpenInEditor(file: TFile): boolean {
-		return this.app.workspace
-			.getLeavesOfType("markdown")
-			.some(
-				(leaf) =>
-					leaf.view instanceof MarkdownView &&
-					leaf.view.file?.path === file.path,
-			);
 	}
 
 	idOf(file: TFile): string | null {
@@ -871,40 +853,6 @@ export class TaskNoteService {
 		const content = await this.app.vault.cachedRead(file);
 		const cache = this.app.metadataCache.getFileCache(file);
 		return normalizeBody(splitNote(content, cache).body);
-	}
-
-	async setBodyFromLine(id: string, body: string): Promise<void> {
-		const note = this.byId.get(id);
-		if (!note) return;
-		const next = normalizeBody(body);
-		const current = await this.readFileBody(note);
-		if (current === next) return;
-		this.selfWrites.add(note.path);
-		await this.app.vault.process(note, (content) => {
-			const { head } = splitNote(
-				content,
-				this.app.metadataCache.getFileCache(note),
-			);
-			if (!head) return content;
-			return `${head}\n${next ? next + "\n" : ""}`;
-		});
-	}
-
-	async pushBodyToLine(id: string): Promise<void> {
-		const note = this.byId.get(id);
-		if (!note) return;
-		const body = await this.readFileBody(note);
-		const loc = await this.findSource(id);
-		if (!loc) return;
-		await this.editLines(loc.file, (lines) => {
-			const i = lines.findIndex((l) => parseTaskLine(l)?.id === id);
-			if (i < 0) return null;
-			if (normalizeBody(childrenText(lines, i)) === body) return null;
-			const end = childEnd(lines, i);
-			const indent = childIndent(lines, i);
-			lines.splice(i + 1, end - i - 1, ...indentBody(body, indent));
-			return lines;
-		});
 	}
 
 	dailyNoteSettings(): { folder: string; format: string; template: string } {
