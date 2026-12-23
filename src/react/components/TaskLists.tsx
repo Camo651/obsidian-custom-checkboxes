@@ -20,7 +20,8 @@ import { ListView } from "./ListView";
 import { type OpenProject, ProjectRowBody } from "./ProjectTree";
 import { NameModal } from "../../obsidian/pickers";
 import { NewTaskModal } from "../../obsidian/newTaskModal";
-import { type QuickEditAt, TaskQuickEdit, taskMenuEntries, useQuickEditTrigger } from "./TaskQuickEdit";
+import { type QuickEditAt, taskMenuEntries, useQuickEditTrigger } from "./TaskQuickEdit";
+import { CascadeMenu } from "./CascadeMenu";
 import { DragMenu } from "./DragMenu";
 
 export function TaskListRow({
@@ -47,14 +48,13 @@ export function TaskListRow({
 		? tasks.resolveProject(fm.project, snap.file.path)
 		: null;
 	const parent = tasks.parentTaskOf(id);
-	const [quick, setQuick] = useState<QuickEditAt | null>(null);
-	const [menu, setMenu] = useState<(QuickEditAt & { drag: boolean }) | null>(null);
+	const [menu, setMenu] = useState<(QuickEditAt & { drag: boolean; mouse: boolean }) | null>(null);
 	const settings = useSettings();
-	const hold = useQuickEditTrigger((at, drag) => setMenu({ ...at, drag }));
+	const hold = useQuickEditTrigger((at, drag, mouse) => setMenu({ ...at, drag, mouse }));
 	const parentTitle = parent ? plainTitle(parent.title) || parent.file.basename : null;
 	return (
 		<div
-			className={"ccb-list-task" + (closed ? " is-closed" : "") + (quick || menu ? " is-editing" : "")}
+			className={"ccb-list-task" + (closed ? " is-closed" : "") + (menu ? " is-editing" : "")}
 			{...hold.handlers}
 			onClick={(ev) => {
 				if (hold.fired.current) {
@@ -69,7 +69,7 @@ export function TaskListRow({
 				panel.show(id);
 			}}
 			onDoubleClick={(ev) => {
-				if (quick || (ev.target as Element).closest(".ccb-status-icon")) return;
+				if (menu || (ev.target as Element).closest(".ccb-status-icon")) return;
 				void app.workspace.getLeaf(false).openFile(snap.file);
 			}}
 		>
@@ -117,13 +117,9 @@ export function TaskListRow({
 			</span>
 			</div>
 			</div>
-			{menu && (
-				<DragMenu
-					x={menu.x}
-					y={menu.y}
-					dragMode={menu.drag}
-					onClose={() => setMenu(null)}
-					entries={taskMenuEntries({
+			{menu &&
+				(() => {
+					const entries = taskMenuEntries({
 						app,
 						tasks,
 						settings,
@@ -132,11 +128,18 @@ export function TaskListRow({
 						clearPanelIf: () => {
 							if (panel.getCurrent()?.id === id) panel.set(null);
 						},
-						editAll: () => setQuick({ x: menu.x, y: menu.y }),
-					})}
-				/>
-			)}
-			{quick && <TaskQuickEdit snap={snap} at={quick} onClose={() => setQuick(null)} />}
+					});
+					const Menu = menu.mouse ? CascadeMenu : DragMenu;
+					return (
+						<Menu
+							x={menu.x}
+							y={menu.y}
+							dragMode={menu.drag}
+							onClose={() => setMenu(null)}
+							entries={entries}
+						/>
+					);
+				})()}
 		</div>
 	);
 }

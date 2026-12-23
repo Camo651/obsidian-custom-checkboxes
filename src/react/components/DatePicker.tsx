@@ -96,16 +96,12 @@ function Icon({ name }: { name: string }) {
 	return <span ref={ref} className="ccb-icon" />;
 }
 
-function CalendarPopover({
-	anchor,
+export function CalendarBody({
 	value,
 	onPick,
-	onClose,
 }: {
-	anchor: HTMLElement;
 	value: string;
-	onPick: (d: string | null) => void;
-	onClose: () => void;
+	onPick: (d: string) => void;
 }) {
 	const tasks = useTaskNotes();
 	const app = useApp();
@@ -115,53 +111,6 @@ function CalendarPopover({
 		const base = selected ?? new Date();
 		return new Date(base.getFullYear(), base.getMonth(), 1);
 	});
-	const ref = useRef<HTMLDivElement | null>(null);
-	const [pos, setPos] = useState({ top: 0, left: 0 });
-
-	useLayoutEffect(() => {
-		const place = () => {
-			const r = anchor.getBoundingClientRect();
-			const w = ref.current?.offsetWidth ?? 260;
-			const h = ref.current?.offsetHeight ?? 300;
-			let left = Math.round(r.left);
-			if (left + w + 8 > window.innerWidth) {
-				left = Math.max(8, window.innerWidth - w - 8);
-			}
-			let top = Math.round(r.bottom + 4);
-			if (top + h + 8 > window.innerHeight) {
-				top = Math.max(8, Math.round(r.top - h - 4));
-			}
-			setPos({ top, left });
-		};
-		place();
-		window.addEventListener("resize", place, true);
-		window.addEventListener("scroll", place, true);
-		return () => {
-			window.removeEventListener("resize", place, true);
-			window.removeEventListener("scroll", place, true);
-		};
-	}, [anchor, view]);
-
-	useEffect(() => {
-		const down = (e: PointerEvent) => {
-			const t = e.target as Node;
-			if (ref.current?.contains(t) || anchor.contains(t)) return;
-			onClose();
-		};
-		const key = (e: KeyboardEvent) => {
-			if (e.key === "Escape") onClose();
-		};
-		const timer = window.setTimeout(
-			() => document.addEventListener("pointerdown", down, true),
-			0,
-		);
-		document.addEventListener("keydown", key, true);
-		return () => {
-			window.clearTimeout(timer);
-			document.removeEventListener("pointerdown", down, true);
-			document.removeEventListener("keydown", key, true);
-		};
-	}, [anchor, onClose]);
 
 	const days = useMemo(() => {
 		const start = new Date(view);
@@ -187,12 +136,8 @@ function CalendarPopover({
 	const hasNote = (d: Date) =>
 		app.vault.getAbstractFileByPath(tasks.dailyNotePath(iso(d))) != null;
 
-	return createPortal(
-		<div
-			ref={ref}
-			className="ccb-pop"
-			style={{ position: "fixed", top: pos.top, left: pos.left }}
-		>
+	return (
+		<div className="ccb-cal">
 			<div className="ccb-pop-header">
 				<button
 					className="ccb-pop-nav"
@@ -251,16 +196,90 @@ function CalendarPopover({
 						<div
 							key={d.toISOString()}
 							className={cls.join(" ")}
-							onClick={() => {
-								onPick(iso(d));
-								onClose();
-							}}
+							data-ccb-release=""
+							onClick={() => onPick(iso(d))}
 						>
 							{d.getDate()}
 						</div>
 					);
 				})}
 			</div>
+		</div>
+	);
+}
+
+function CalendarPopover({
+	anchor,
+	value,
+	onPick,
+	onClose,
+}: {
+	anchor: HTMLElement;
+	value: string;
+	onPick: (d: string | null) => void;
+	onClose: () => void;
+}) {
+	const ref = useRef<HTMLDivElement | null>(null);
+	const [pos, setPos] = useState({ top: 0, left: 0 });
+
+	useLayoutEffect(() => {
+		const place = () => {
+			const r = anchor.getBoundingClientRect();
+			const w = ref.current?.offsetWidth ?? 260;
+			const h = ref.current?.offsetHeight ?? 300;
+			let left = Math.round(r.left);
+			if (left + w + 8 > window.innerWidth) {
+				left = Math.max(8, window.innerWidth - w - 8);
+			}
+			let top = Math.round(r.bottom + 4);
+			if (top + h + 8 > window.innerHeight) {
+				top = Math.max(8, Math.round(r.top - h - 4));
+			}
+			setPos({ top, left });
+		};
+		place();
+		window.addEventListener("resize", place, true);
+		window.addEventListener("scroll", place, true);
+		return () => {
+			window.removeEventListener("resize", place, true);
+			window.removeEventListener("scroll", place, true);
+		};
+	}, [anchor]);
+
+	useEffect(() => {
+		const down = (e: PointerEvent) => {
+			const t = e.target as Node;
+			if (ref.current?.contains(t) || anchor.contains(t)) return;
+			onClose();
+		};
+		const key = (e: KeyboardEvent) => {
+			if (e.key === "Escape") onClose();
+		};
+		const timer = window.setTimeout(
+			() => document.addEventListener("pointerdown", down, true),
+			0,
+		);
+		document.addEventListener("keydown", key, true);
+		return () => {
+			window.clearTimeout(timer);
+			document.removeEventListener("pointerdown", down, true);
+			document.removeEventListener("keydown", key, true);
+		};
+	}, [anchor, onClose]);
+
+	return createPortal(
+		<div
+			ref={ref}
+			className="ccb-pop"
+			style={{ position: "fixed", top: pos.top, left: pos.left }}
+		>
+			<CalendarBody
+				value={value}
+				onPick={(d) => {
+					onPick(d);
+					onClose();
+				}}
+			/>
 			{value && (
 				<div className="ccb-pop-footer">
 					<button
