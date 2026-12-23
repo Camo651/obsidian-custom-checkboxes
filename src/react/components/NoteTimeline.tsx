@@ -1,12 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { type Component, MarkdownRenderer, Notice, Scope, type TFile } from "obsidian";
-import { buildTimeline, type TimelineComment, type TimelineEntry } from "../../history/describe";
+import { buildTimeline, type TimelineComment, type TimelineEntry, type TimelineItem } from "../../history/describe";
 import { parseLog, splitNoteParts } from "../../history/log";
 import { describeRule } from "../../tasks/recurrence";
 import { charForStatus, isCompletedChar } from "../../tasks/taskLine";
 import { useApp, useTaskNotes } from "../contexts";
-import { useSettings, useVariantMap } from "../hooks/useSettings";
-import { CheckboxIcon } from "./CheckboxIcon";
+import { useSettings } from "../hooks/useSettings";
 import { Icon } from "./Props";
 
 const PAGE = 20;
@@ -16,57 +15,50 @@ const WHO: Record<string, string> = {
 	outside: "outside Obsidian",
 };
 
-function when(at: number, now: number): string {
-	const mins = Math.round((now - at) / 60000);
-	if (mins < 1) return "just now";
-	if (mins < 60) return `${mins}m ago`;
+type Row =
+	| { kind: "event"; key: string; at: number; by: string; item: TimelineItem }
+	| { kind: "comment"; key: string; at: number; comment: TimelineComment };
+
+function dayText(at: number, now: number): string {
 	const d = new Date(at);
-	const today = new Date(now);
-	const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-	if (d.toDateString() === today.toDateString()) return time;
-	const day = d.toLocaleDateString(undefined, {
-		month: "short",
-		day: "numeric",
-		...(d.getFullYear() !== today.getFullYear() ? { year: "numeric" } : {}),
-	});
-	return `${day}, ${time}`;
+	return d.getFullYear() === new Date(now).getFullYear()
+		? d.toLocaleDateString(undefined, { month: "short", day: "numeric" })
+		: d.toLocaleDateString(undefined, { year: "2-digit", month: "numeric", day: "numeric" });
+}
+
+function timeText(at: number): string {
+	return new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
 function who(by: string): string {
 	return by === "user" || !by ? "" : WHO[by] ?? by;
 }
 
-function summary(entry: TimelineEntry): string {
-	const text = entry.items[0].text;
-	return entry.items.length > 1 ? `${text} +${entry.items.length - 1}` : text;
+function itemText(item: TimelineItem): string {
+	return item.value ? `${item.text} ${item.value}` : item.text;
 }
 
-function Entry({ entry, now }: { entry: TimelineEntry; now: number }) {
-	const variants = useVariantMap();
-	const by = who(entry.by);
+function toRows(entries: TimelineEntry[], comments: TimelineComment[]): Row[] {
+	const rows: Row[] = entries.flatMap((e) =>
+		e.items.map((item, i): Row => ({ kind: "event", key: `${e.key}-${i}`, at: e.at, by: e.by, item })),
+	);
+	for (const c of comments) rows.push({ kind: "comment", key: c.id, at: c.at, comment: c });
+	return rows.sort((a, b) => a.at - b.at);
+}
+
+function EventRow({ row, day, linked }: { row: Extract<Row, { kind: "event" }>; day: string; linked: boolean }) {
+	const { item } = row;
+	const by = who(row.by);
+	const exact = row.key.startsWith("missed-") ? new Date(row.at).toLocaleDateString() : new Date(row.at).toLocaleString();
 	return (
-		<li className="ccb-history-entry">
-			<div className="ccb-history-items">
-				{entry.items.map((item, i) => (
-					<div key={i} className={"ccb-history-item" + (item.tone ? ` is-${item.tone}` : "")}>
-						{item.char != null ? (
-							<span className="ccb-history-icon">
-								<CheckboxIcon char={item.char} variant={variants.get(item.char)} interactive={false} />
-							</span>
-						) : (
-							<Icon name={item.icon} className="ccb-history-icon" />
-						)}
-						<div className="ccb-history-text">
-							<span>{item.text}</span>
-							{item.tag && <span className="ccb-history-tag">{item.tag}</span>}
-							{item.reason && <div className="ccb-history-reason">{item.reason}</div>}
-						</div>
-					</div>
-				))}
-			</div>
-			<span className="ccb-history-when" title={new Date(entry.at).toLocaleString()}>
-				{entry.key.startsWith("missed-") ? "" : when(entry.at, now)}
-				{by && <span className="ccb-history-by">{by}</span>}
+		<li className={"ccb-history-event" + (linked ? " is-linked" : "")} title={exact}>
+			<span className="ccb-history-day">{day}</span>
+			<span className="ccb-history-dot" aria-hidden />
+			<span className="ccb-history-text">
+				{item.text}
+				{item.value && <span className="ccb-history-value"> {item.value}</span>}
+				{item.reason && <span className="ccb-history-aside"> · {item.reason}</span>}
+				{by && <span className="ccb-history-aside"> · {by}</span>}
 			</span>
 		</li>
 	);
@@ -101,38 +93,38 @@ function CommentCard({
 	const by = who(comment.by);
 	if (resolved && !open) {
 		return (
-			<button className="ccb-history-resolved" onClick={() => setOpen(true)} aria-expanded={false}>
-				<Icon name="check" />
-				<span className="ccb-history-resolved-text">{comment.text.split("\n")[0]}</span>
-				<span className="ccb-history-when">Resolved</span>
-			</button>
+			<li className="ccb-history-comment is-resolved">
+				<button className="ccb-history-resolved" onClick={() => setOpen(true)} aria-expanded={false}>
+					<Icon name="check" />
+					<span className="ccb-history-resolved-text">{comment.text.split("\n")[0]}</span>
+				</button>
+			</li>
 		);
 	}
+	const toggle = () =>
+		void history.setResolved(file, comment.id, !resolved).then((ok) => {
+			if (!ok) new Notice("Couldn't update the comment. The timeline in this note looks damaged.");
+		});
 	return (
-		<div className={"ccb-history-comment" + (resolved ? " is-resolved" : "")}>
+		<li className="ccb-history-comment">
 			<div className="ccb-history-comment-head">
 				<span title={new Date(comment.at).toLocaleString()}>
-					{by ? `${by}, ` : ""}
-					{when(comment.at, now)}
+					{by ? `${by} · ` : ""}
+					{dayText(comment.at, now)}, {timeText(comment.at)}
 				</span>
 				<span className="ccb-history-comment-actions">
 					{resolved && (
-						<button className="clickable-icon" onClick={() => setOpen(false)}>
-							Collapse
+						<button className="clickable-icon" aria-label="Collapse" onClick={() => setOpen(false)}>
+							<Icon name="chevron-up" />
 						</button>
 					)}
-					<button
-						className="clickable-icon"
-						onClick={() => void history.setResolved(file, comment.id, !resolved).then((ok) => {
-							if (!ok) new Notice("Couldn't update the comment. The timeline in this note looks damaged.");
-						})}
-					>
-						{resolved ? "Reopen" : "Resolve"}
+					<button className="clickable-icon" aria-label={resolved ? "Reopen comment" : "Resolve comment"} onClick={toggle}>
+						<Icon name={resolved ? "undo-2" : "check"} />
 					</button>
 				</span>
 			</div>
 			<CommentText text={comment.text} path={file.path} component={component} />
-		</div>
+		</li>
 	);
 }
 
@@ -208,7 +200,7 @@ function CommentBox({ file, slot }: { file: TFile; slot: string }) {
 				ref={area}
 				rows={1}
 				value={text}
-				placeholder="Add a comment"
+				placeholder="Add comment…"
 				aria-label="Add a comment"
 				onChange={(e) => change(e.target.value)}
 				onFocus={() => {
@@ -266,19 +258,23 @@ export function NoteTimeline({
 			isClosed: (c) => isCompletedChar(c, variants),
 			describeRule,
 		});
-		timeline.entries.reverse();
 		return timeline;
 	}, [log, settings.variants, settings.historyHidden, minute]);
 	const unresolved = comments.filter((c) => c.resolvedAt == null).length;
-	const latest = entries[0];
-	const oldestFirst = settings.historyOrder === "oldest";
-	const visible = entries.slice(0, limit);
-	if (oldestFirst) visible.reverse();
-	const older = entries.length > limit && (
+	const latest = entries[entries.length - 1];
+	const latestText = latest ? itemText(latest.items[latest.items.length - 1]) : "";
+	const rows = useMemo(() => toRows(entries, comments), [entries, comments]);
+	const newestFirst = settings.historyOrder === "newest";
+	const visible = rows.slice(-limit);
+	if (newestFirst) visible.reverse();
+	const hiddenRows = rows.length - visible.length;
+	const older = hiddenRows > 0 && (
 		<button className="ccb-history-more" onClick={() => setLimit((n) => n + PAGE * 2)}>
-			Show {Math.min(entries.length - limit, PAGE * 2)} older
+			Show {Math.min(hiddenRows, PAGE * 2)} older
 		</button>
 	);
+	const box = <CommentBox file={file} slot={slot} />;
+	const days = visible.map((r) => dayText(r.at, now));
 
 	return (
 		<div className={"ccb-history" + (open ? " is-open" : "")}>
@@ -293,14 +289,17 @@ export function NoteTimeline({
 			>
 				<Icon name="chevron-right" className="ccb-history-chevron" />
 				<span className="ccb-history-title">Timeline</span>
-				{!open && latest && <span className="ccb-history-latest">{summary(latest)}</span>}
-				{unresolved > 0 && (
+				{!open && latest && (
+					<span className="ccb-history-latest">
+						{latestText} · {dayText(latest.at, now)}
+					</span>
+				)}
+				{!open && unresolved > 0 && (
 					<span className="ccb-history-count" aria-label={`${unresolved} open comment${unresolved === 1 ? "" : "s"}`}>
 						<Icon name="message-square" />
 						{unresolved}
 					</span>
 				)}
-				{!open && latest && <span className="ccb-history-when">{when(latest.at, now)}</span>}
 			</button>
 			{open && (
 				<div className="ccb-history-body">
@@ -309,22 +308,24 @@ export function NoteTimeline({
 							{log.bad === 1 ? "1 line" : `${log.bad} lines`} couldn't be read. {log.bad === 1 ? "It is" : "They are"} still in the note.
 						</div>
 					)}
-					{entries.length === 0 && <div className="ccb-task-empty">No changes yet.</div>}
-					{oldestFirst && older}
+					{newestFirst && box}
+					{!newestFirst && older}
 					<ul className="ccb-history-list">
-						{visible.map((e) => (
-							<Entry key={e.key} entry={e} now={now} />
-						))}
+						{visible.map((r, i) =>
+							r.kind === "comment" ? (
+								<CommentCard key={r.key} comment={r.comment} file={file} now={now} component={component} />
+							) : (
+								<EventRow
+									key={r.key}
+									row={r}
+									day={days[i] === days[i - 1] && visible[i - 1].kind === "event" ? "" : days[i]}
+									linked={visible[i + 1]?.kind === "event"}
+								/>
+							),
+						)}
 					</ul>
-					{!oldestFirst && older}
-					{comments.length > 0 && (
-						<div className="ccb-history-comments">
-							{comments.map((c) => (
-								<CommentCard key={c.id} comment={c} file={file} now={now} component={component} />
-							))}
-						</div>
-					)}
-					<CommentBox file={file} slot={slot} />
+					{newestFirst && older}
+					{!newestFirst && box}
 				</div>
 			)}
 		</div>

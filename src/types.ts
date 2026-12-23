@@ -99,7 +99,7 @@ export const DEFAULT_SETTINGS: CustomCheckboxesSettings = {
 	lineUpAfterFlickBack: true,
 	historyRecord: true,
 	historyShow: true,
-	historyOrder: "newest",
+	historyOrder: "oldest",
 	historyHidden:
 		"taskId, dateCreated, dateModified, completedDate, worked, type, recurrenceStart, recurrenceEnd, suggestionDiscarded, deferred",
 };

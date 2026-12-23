@@ -2,14 +2,9 @@ import { type HistoryEvent, type Props, applyChange, changesState, orderEvents }
 import { formatEstimate, readEstimate } from "../tasks/estimate";
 import { parseEntry } from "../tasks/recurrence";
 
-export type Tone = "good" | "warn" | "bad";
-
 export interface TimelineItem {
-	icon: string;
-	char?: string;
 	text: string;
-	tag?: string;
-	tone?: Tone;
+	value?: string;
 	reason?: string;
 }
 
@@ -44,16 +39,13 @@ export interface DescribeOptions {
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MARKER_TAGS = new Set(["task", "project", "recurring"]);
-const LABELS: Record<string, [string, string]> = {
-	completeBy: ["Deadline", "flag"],
-	due: ["Deadline", "flag"],
-	notBefore: ["Can't start before", "calendar-off"],
-	notBeforeReason: ["Start reason", "message-square"],
-	completeByReason: ["Deadline reason", "message-square"],
-	estimate: ["Estimate", "timer"],
-	focus: ["Focus", "circle-dot"],
-	icon: ["Icon", "smile"],
-	recurrenceMode: ["If missed", "repeat"],
+const LABELS: Record<string, string> = {
+	completeBy: "Deadline",
+	due: "Deadline",
+	notBefore: "Can't start before",
+	notBeforeReason: "Start reason",
+	completeByReason: "Deadline reason",
+	recurrenceMode: "If missed",
 };
 
 export function dayOf(at: number): string {
@@ -70,7 +62,6 @@ function dayDate(day: string, offset = 0): Date {
 export function dayLabel(day: string, now: number): string {
 	const d = dayDate(day);
 	return d.toLocaleDateString(undefined, {
-		weekday: "short",
 		month: "short",
 		day: "numeric",
 		...(d.getFullYear() !== new Date(now).getFullYear() ? { year: "numeric" } : {}),
@@ -125,9 +116,9 @@ export function buildTimeline(all: HistoryEvent[], opts: DescribeOptions): Timel
 		missed = true;
 		entries.push({
 			key: `missed-${due}-${scheduledAt}`,
-			at: end,
+			at: end - 1,
 			by: "",
-			items: [{ icon: "calendar-x", text: `Missed ${dayLabel(due, opts.now)}`, tone: "bad" }],
+			items: [{ text: "Missed", value: dayLabel(due, opts.now) }],
 		});
 	};
 
@@ -163,7 +154,7 @@ export function buildTimeline(all: HistoryEvent[], opts: DescribeOptions): Timel
 				key: `start-${at}`,
 				at,
 				by: group[0].by,
-				items: [{ icon: isNew ? "plus" : "history", text: isNew ? "Created" : "Timeline started" }],
+				items: [{ text: isNew ? "Created" : "Timeline started" }],
 			});
 		}
 		const shown = changes.filter((e) => e.do !== "start" && e.auto !== "rename");
@@ -192,9 +183,9 @@ function describeGroup(
 	const find = (field: string) => changes.find((e) => e.field === field && e.do === "set");
 	const out: TimelineItem[] = [];
 	const type = find("type");
-	if (type?.to === "project") return [{ icon: "folder-kanban", text: "Turned into a project" }];
+	if (type?.to === "project") return [{ text: "Turned into a project" }];
 	const taskId = find("taskId");
-	if (taskId && taskId.from === undefined) return [{ icon: "check-square", text: "Turned into a task" }];
+	if (taskId && taskId.from === undefined) return [{ text: "Turned into a task" }];
 	const recurrence = find("recurrence");
 	const instances = changes.filter((e) => e.field === "instances");
 	const closing = instances.filter((e) => e.do === "add").map((e) => parseEntry(e.value));
@@ -211,71 +202,67 @@ function describeGroup(
 		const field = e.field as string;
 		const text = (v: unknown) => plainValue(v, opts.now);
 		const label = (d: string) => dayLabel(d, opts.now);
-		if (field === "title") return { icon: "pencil", text: `Renamed to “${text(e.to)}”` };
+		if (field === "title") return { text: "Renamed to", value: text(e.to) };
 		if (field === "status") {
 			if (recurrence) return null;
 			const status = String(e.to ?? "open");
-			if (status === "active" && e.from === "paused") return { icon: "play", text: "Resumed" };
-			if (status === "ended") return { icon: "flag", text: "Repeats finished" };
+			if (status === "active" && e.from === "paused") return { text: "Resumed" };
+			if (status === "ended") return { text: "Repeats finished" };
 			const char = opts.charFor(status);
 			const closed = char != null && opts.isClosed(char);
 			const early = closed && status === "done" && ctx.wasOpen && ctx.plannedFor != null && ctx.plannedFor > dayOf(at);
 			const name = char ? opts.labelFor(char) : null;
 			const words = char === "" ? "Open" : name || humanize(status);
-			return {
-				icon: "circle",
-				char: char ?? undefined,
-				text: char === "" && e.from !== undefined && !ctx.wasOpen ? "Reopened" : `Marked ${words}`,
-				...(early ? { tag: "Early", tone: "good" as const } : {}),
-			};
+			if (char === "" && e.from !== undefined && !ctx.wasOpen) return { text: "Reopened" };
+			return { text: early ? "Finished early, marked" : "Marked", value: words };
 		}
 		if (field === "instances") {
 			const entry = parseEntry(e.value);
 			if (!entry) return null;
 			if (e.do === "add") {
-				return { icon: "circle", char: entry.char, text: `${opts.labelFor(entry.char) || entry.char} for ${label(entry.occurrence)}` };
+				return { text: `${opts.labelFor(entry.char) || entry.char} for`, value: label(entry.occurrence) };
 			}
 			if (closing.some((c) => c?.occurrence === entry.occurrence)) return null;
-			return { icon: "circle", char: "", text: `Reopened ${label(entry.occurrence)}` };
+			return { text: "Reopened", value: label(entry.occurrence) };
 		}
 		if (field === "scheduled") {
 			const from = day(e.from);
 			const to = day(e.to);
-			if (e.auto === "repeat") return to ? { icon: "repeat", text: `Next: ${label(to)}` } : null;
-			if (!to) return { icon: "calendar-minus", text: "Unscheduled" };
-			if (!from) return { icon: "calendar", text: `Scheduled for ${label(to)}` };
+			if (e.auto === "repeat") return to ? { text: "Next is", value: label(to) } : null;
+			if (!to) return { text: "Unscheduled" };
+			if (!from) return { text: "Scheduled for", value: label(to) };
 			const today = dayOf(at);
 			if (e.by === "user" && ctx.wasOpen && !ctx.state.has("recurrence")) {
-				if (to < from) return { icon: "calendar-arrow-down", text: `Moved up to ${label(to)}`, tone: "good" };
-				if (from <= today && to > today) return { icon: "calendar-arrow-up", text: `Postponed to ${label(to)}`, tone: "warn" };
+				if (to < from) return { text: "Moved up to", value: label(to) };
+				if (from <= today && to > today) return { text: "Postponed to", value: label(to) };
 			}
-			return { icon: "calendar", text: `Rescheduled to ${label(to)}` };
+			return { text: "Rescheduled to", value: label(to) };
 		}
 		if (field === "project" || field === "projects") {
-			if (e.do === "remove" || e.to === undefined && e.do === "set") return { icon: "folder", text: `Removed from ${text(e.do === "remove" ? e.value : e.from)}` };
-			return { icon: "folder", text: `Moved to ${text(e.do === "add" ? e.value : e.to)}` };
+			if (e.do === "remove" || e.to === undefined && e.do === "set") return { text: "Removed from", value: text(e.do === "remove" ? e.value : e.from) };
+			return { text: "Moved to", value: text(e.do === "add" ? e.value : e.to) };
 		}
 		if (field === "parent") {
 			return e.to === undefined
-				? { icon: "corner-left-up", text: `No longer under ${text(e.from)}` }
-				: { icon: "corner-left-up", text: `Moved under ${text(e.to)}` };
+				? { text: "No longer under", value: text(e.from) }
+				: { text: "Moved under", value: text(e.to) };
 		}
 		if (field === "blockedBy" && e.do !== "set") {
 			return e.do === "add"
-				? { icon: "octagon", text: `Blocked by ${text(e.value)}` }
-				: { icon: "octagon", text: `No longer blocked by ${text(e.value)}` };
+				? { text: "Blocked by", value: text(e.value) }
+				: { text: "No longer blocked by", value: text(e.value) };
 		}
 		if (field === "recurrence") {
 			return e.to === undefined
-				? { icon: "repeat", text: "Stopped repeating" }
-				: { icon: "repeat", text: `Repeats: ${opts.describeRule(String(e.to))}` };
+				? { text: "Stopped repeating" }
+				: { text: "Repeats", value: opts.describeRule(String(e.to)).replace(/^E/, "e") };
 		}
 		if (field === "tags" && MARKER_TAGS.has(String(e.value))) return null;
-		const [name, icon] = LABELS[field] ?? [humanize(field), "sliders-horizontal"];
-		if (e.do === "add") return { icon, text: `${name}: added ${text(e.value)}` };
-		if (e.do === "remove") return { icon, text: `${name}: removed ${text(e.value)}` };
-		if (e.to === undefined) return { icon, text: `${name} cleared` };
+		const name = LABELS[field] ?? humanize(field);
+		if (e.do === "add") return { text: `${name} added`, value: text(e.value) };
+		if (e.do === "remove") return { text: `${name} removed`, value: text(e.value) };
+		if (e.to === undefined) return { text: `${name} cleared` };
 		const hours = field === "estimate" ? readEstimate(e.to) : null;
-		return { icon, text: `${name} set to ${hours ? formatEstimate(hours) : text(e.to)}` };
+		return { text: name, value: hours ? formatEstimate(hours) : text(e.to) };
 	}
 }

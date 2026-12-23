@@ -126,7 +126,7 @@ export class SettingsStore {
 			lineUpAfterFlickBack: readBoolean(obj.lineUpAfterFlickBack, DEFAULT_SETTINGS.lineUpAfterFlickBack),
 			historyRecord: readBoolean(obj.historyRecord, DEFAULT_SETTINGS.historyRecord),
 			historyShow: readBoolean(obj.historyShow, DEFAULT_SETTINGS.historyShow),
-			historyOrder: obj.historyOrder === "oldest" ? "oldest" : DEFAULT_SETTINGS.historyOrder,
+			historyOrder: obj.historyOrder === "newest" ? "newest" : DEFAULT_SETTINGS.historyOrder,
 			historyHidden: readString(obj.historyHidden, DEFAULT_SETTINGS.historyHidden),
 		};
 		return new SettingsStore(merged, persist, debounceMs);

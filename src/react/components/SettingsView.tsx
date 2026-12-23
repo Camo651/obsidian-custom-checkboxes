@@ -219,12 +219,12 @@ export function SettingsView() {
 					className="dropdown"
 					value={settings.historyOrder}
 					onChange={(e) => {
-						const value = e.target.value === "oldest" ? "oldest" : "newest";
+						const value = e.target.value === "newest" ? "newest" : "oldest";
 						update((s) => ({ ...s, historyOrder: value }));
 					}}
 				>
-					<option value="newest">Newest first</option>
 					<option value="oldest">Oldest first</option>
+					<option value="newest">Newest first</option>
 				</select>
 			</SettingItem>
 
