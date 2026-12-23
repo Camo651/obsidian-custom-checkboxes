@@ -197,6 +197,7 @@ export function CalendarBody({
 							key={d.toISOString()}
 							className={cls.join(" ")}
 							data-ccb-release=""
+							data-ccb-date={iso(d)}
 							onClick={() => onPick(iso(d))}
 						>
 							{d.getDate()}

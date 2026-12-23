@@ -1,6 +1,8 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Props";
+import { useSettings } from "../hooks/useSettings";
+import { bump, tick } from "./haptics";
 import { swallowGesture } from "./outsideGesture";
 
 const NARROW_PX = 600;
@@ -15,6 +17,16 @@ const CALENDAR_BACK_MIN_SPEED = 1.5;
 const RESUME_HOLD_MS = 200;
 const RESUME_SLOP_PX = 8;
 const ALIGN_SLIDE_MS = 140;
+const REBOUND_MIN_MS = 120;
+const REBOUND_MAX_MS = 600;
+const REST_SPEED = 0.15;
+const REST_GAP_MS = 60;
+
+function dayLabel(iso: string | undefined): string {
+	if (!iso) return "";
+	const [y, m, d] = iso.split("-").map(Number);
+	return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+}
 
 export interface DragMenuItem {
 	key: string;
@@ -83,6 +95,10 @@ export function DragMenu({
 	const anchor = useRef<{ left: number; top: number } | null>(null);
 	const align = useRef<{ idx: number; y: number } | null>(null);
 	const [sliding, setSliding] = useState(false);
+	const [readout, setReadout] = useState("");
+	const { menuAlignOnBack } = useSettings();
+	const alignOn = useRef(menuAlignOnBack);
+	alignOn.current = menuAlignOnBack;
 
 	const node = nodeAt(entries, path);
 	const list = node.list;
@@ -202,6 +218,7 @@ export function DragMenu({
 		let origin: { x: number; y: number } | null = null;
 		let samples: { t: number; x: number; y: number; hit: number | null; cal: boolean }[] = [];
 		let cooldownUntil = 0;
+		let rebound: { dir: number; at: number } | null = null;
 		let armedFrom: { x: number; y: number } | null = null;
 		let sticky: { idx: number; y: number } | null = null;
 		const rowHalf = () =>
@@ -217,6 +234,15 @@ export function DragMenu({
 			hot?.classList.remove("is-focused");
 			hot = el;
 			hot?.classList.add("is-focused");
+			setReadout(dayLabel(hot?.dataset.ccbDate));
+			if (hot) tick();
+		};
+		let ticked: string | null = null;
+		const show = (i: number | null) => {
+			setFocus(i);
+			const key = i == null ? null : `${state.current.path.join(".")}:${i}`;
+			if (key != null && key !== ticked) tick();
+			ticked = key;
 		};
 		const hitAt = (cx: number, cy: number): number | null => {
 			const el = document.elementFromPoint(cx, cy);
@@ -226,14 +252,26 @@ export function DragMenu({
 			return Number.isNaN(n) ? null : n;
 		};
 		const flick = (cx: number, cy: number, now: number): boolean => {
-			samples.push({ t: now, x: cx, y: cy, hit: hitAt(cx, cy), cal: !!releaseAt(cx, cy) });
+			const prev = samples[samples.length - 1];
+			const sample = { t: now, x: cx, y: cy, hit: hitAt(cx, cy), cal: !!releaseAt(cx, cy) };
+			samples.push(sample);
 			samples = samples.filter((s) => now - s.t <= FLICK_WINDOW_MS);
+			if (rebound && now - rebound.at >= REBOUND_MIN_MS) {
+				const gap = prev ? now - prev.t : Infinity;
+				const speed = prev ? Math.hypot(cx - prev.x, cy - prev.y) / Math.max(1, gap) : 0;
+				if (gap >= REST_GAP_MS || speed < REST_SPEED || now - rebound.at >= REBOUND_MAX_MS) {
+					rebound = null;
+					samples = [sample];
+				}
+			}
 			if (now < cooldownUntil || samples.length < 2) return false;
+			const against = rebound?.dir;
 			const onCalendar = samples.some((s) => s.cal);
 			const first = samples.find((s) => {
 				const dx = cx - s.x;
 				const dt = Math.max(1, now - s.t);
 				const strict = onCalendar && dx < 0;
+				if (against != null && Math.sign(dx) === against) return false;
 				return (
 					Math.abs(dx) >= (strict ? CALENDAR_BACK_MIN_PX : FLICK_MIN_PX) &&
 					Math.abs(dx) / dt >= (strict ? CALENDAR_BACK_MIN_SPEED : FLICK_MIN_SPEED) &&
@@ -251,12 +289,15 @@ export function DragMenu({
 			} else {
 				if (!p.length) return false;
 				const from = p[p.length - 1];
-				align.current = { idx: from, y: cy };
-				sticky = { idx: from, y: cy };
+				if (alignOn.current) {
+					align.current = { idx: from, y: cy };
+					sticky = { idx: from, y: cy };
+				}
 				back();
-				setFocus(from);
+				if (alignOn.current) setFocus(from);
 			}
-			navigator.vibrate?.(8);
+			bump();
+			rebound = { dir: dx > 0 ? -1 : 1, at: now };
 			samples = [];
 			cooldownUntil = now + FLICK_COOLDOWN_MS;
 			armedFrom = { x: cx, y: cy };
@@ -275,12 +316,12 @@ export function DragMenu({
 			}
 			if (sticky) {
 				if (Math.abs(cy - sticky.y) < rowHalf()) {
-					setFocus(sticky.idx);
+					show(sticky.idx);
 					return;
 				}
 				sticky = null;
 			}
-			setFocus(hitAt(cx, cy));
+			show(hitAt(cx, cy));
 			markHot(releaseAt(cx, cy));
 		};
 		const end = (cx: number, cy: number, keepTouchEnd: boolean) => {
@@ -370,7 +411,7 @@ export function DragMenu({
 			timer = window.setTimeout(() => {
 				timer = null;
 				if (!start || dragging.current) return;
-				navigator.vibrate?.(8);
+				bump();
 				setDrag((d) => Math.max(2, d + 1));
 			}, RESUME_HOLD_MS);
 		};
@@ -461,6 +502,7 @@ export function DragMenu({
 								<Icon name="chevron-left" />
 							</span>
 							<span className="ccb-drag-label">{title}</span>
+							{content && <span className="ccb-drag-readout">{readout}</span>}
 						</div>
 						<div className="ccb-drag-sep" />
 					</>

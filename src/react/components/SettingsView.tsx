@@ -176,6 +176,18 @@ export function SettingsView() {
 			</SettingItem>
 
 			<SettingItem
+				name="Line up the field after flicking back"
+				desc="Touch only, experimental. When you flick back out of a task menu's submenu, the menu slides so the field you left is under your finger again, ready to flick back in."
+			>
+				<Toggle
+					checked={settings.menuAlignOnBack}
+					onChange={(v) =>
+						update((s) => ({ ...s, menuAlignOnBack: v }))
+					}
+				/>
+			</SettingItem>
+
+			<SettingItem
 				name="Timeline day"
 				desc="When your day starts and ends in the day timeline (command: Open day timeline). Tasks flow into the free time between these, in the order of the day's list."
 			>

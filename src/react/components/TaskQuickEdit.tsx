@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef } from "react";
 import type { TaskSnapshot } from "../../tasks/TaskNoteService";
 import { CheckboxIcon } from "./CheckboxIcon";
 import { CalendarBody } from "./DatePicker";
 import { FOCUS_LEVELS, focusLabel, readFocus } from "../../tasks/focus";
-import { ESTIMATE_PRESETS, formatEstimate, parseEstimate, readEstimate } from "../../tasks/estimate";
+import { ESTIMATE_PRESETS, formatEstimate, readEstimate } from "../../tasks/estimate";
 import { isoDay } from "../../lists/listQuery";
+import { activeProjects } from "../../tasks/activeProjects";
+import type { TFile } from "obsidian";
 import type { DragMenuEntry } from "./DragMenu";
 import type { TaskNoteService } from "../../tasks/TaskNoteService";
 import type { App } from "obsidian";
@@ -162,9 +164,20 @@ export function taskMenuEntries({
 			icon: "folder-kanban",
 			hint: project?.basename,
 			children: [
+				...likelyProjects(tasks, project).flatMap((p, i, all): DragMenuEntry[] => {
+					const emoji = tasks.projectIcon(p);
+					const item: DragMenuEntry = {
+						key: `project-${p.path}`,
+						label: p.basename,
+						...(emoji ? { iconNode: <span className="ccb-drag-emoji">{emoji}</span> } : { icon: "folder" }),
+						active: p === project,
+						run: () => void tasks.setProject(id, p),
+					};
+					return i === all.length - 1 ? [item, "separator"] : [item];
+				}),
 				{
 					key: "project-pick",
-					label: "Choose project…",
+					label: "Search projects…",
 					icon: "folder-search",
 					run: () =>
 						new ProjectPickerModal(app, tasks, null, (p) => void tasks.setProject(id, p), "No project").open(),
@@ -210,20 +223,6 @@ export function taskMenuEntries({
 					active: h === estimate,
 					run: () => void tasks.setField(id, "estimate", h),
 				})),
-				{
-					key: "estimate-custom",
-					label: "Custom…",
-					icon: "pencil",
-					panel: (close) => (
-						<EstimateInput
-							value={estimate}
-							onSet={(h) => {
-								close();
-								void tasks.setField(id, "estimate", h);
-							}}
-						/>
-					),
-				},
 				...(estimate != null
 					? (["separator", { key: "estimate-clear", label: "Clear estimate", icon: "x", run: () => void tasks.setField(id, "estimate", null) }] as DragMenuEntry[])
 					: []),
@@ -265,39 +264,10 @@ export function taskMenuEntries({
 	];
 }
 
-function EstimateInput({ value, onSet }: { value: number | null; onSet: (h: number) => void }) {
-	const [text, setText] = useState(value != null ? formatEstimate(value) : "");
-	const parsed = parseEstimate(text);
-	const ref = useRef<HTMLInputElement | null>(null);
-	useEffect(() => {
-		ref.current?.focus();
-		ref.current?.select();
-	}, []);
-	return (
-		<div className="ccb-drag-input">
-			<input
-				ref={ref}
-				type="text"
-				inputMode="text"
-				placeholder="e.g. 20m, 1.5h, 1h 30m"
-				value={text}
-				onChange={(e) => setText(e.target.value)}
-				onKeyDown={(e) => {
-					if (e.key === "Enter" && parsed != null) {
-						e.preventDefault();
-						e.stopPropagation();
-						onSet(parsed);
-					}
-				}}
-			/>
-			<button
-				type="button"
-				className="mod-cta"
-				disabled={parsed == null}
-				onClick={() => parsed != null && onSet(parsed)}
-			>
-				{parsed != null ? `Set ${formatEstimate(parsed)}` : "Set"}
-			</button>
-		</div>
-	);
+const LIKELY_PROJECTS = 5;
+
+function likelyProjects(tasks: TaskNoteService, current: TFile | null): TFile[] {
+	const top = activeProjects(tasks, isoDay(new Date()), LIKELY_PROJECTS);
+	if (!current || top.includes(current)) return top;
+	return [current, ...top.slice(0, LIKELY_PROJECTS - 1)];
 }
