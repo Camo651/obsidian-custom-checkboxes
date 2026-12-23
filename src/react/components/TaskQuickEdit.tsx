@@ -6,6 +6,8 @@ import type { TaskSnapshot } from "../../tasks/TaskNoteService";
 import { plainTitle } from "../../tasks/taskLine";
 import { CheckboxIcon } from "./CheckboxIcon";
 import { DatePicker, isPast } from "./DatePicker";
+import { EstimatePicker } from "./EstimatePicker";
+import { ESTIMATE_PRESETS, formatEstimate, readEstimate } from "../../tasks/estimate";
 import { isoDay } from "../../lists/listQuery";
 import type { DragMenuEntry } from "./DragMenu";
 import type { TaskNoteService } from "../../tasks/TaskNoteService";
@@ -231,6 +233,15 @@ export function TaskQuickEdit({
 						}}
 					/>,
 				)}
+				{row(
+					"timer",
+					"Estimate",
+					<EstimatePicker
+						value={readEstimate(fm.estimate)}
+						placeholder="No estimate"
+						onChange={(h) => void tasks.setField(id, "estimate", h)}
+					/>,
+				)}
 				<div className="ccb-quick-actions">
 					<span
 						className="ccb-quick-action"
@@ -353,6 +364,7 @@ export function taskMenuEntries({
 	const project = tasks.resolveProject(fm.project, snap.file.path);
 	const parent = tasks.parentTaskOf(id);
 	const days = shortcutDays();
+	const estimate = readEstimate(fm.estimate);
 	const dateMenu = (
 		key: string,
 		current: string,
@@ -409,6 +421,25 @@ export function taskMenuEntries({
 			label: "Can't start before",
 			icon: "hourglass",
 			children: dateMenu("start", notBefore, (d) => void tasks.setField(id, "notBefore", d), "Clear"),
+		},
+		{
+			key: "estimate",
+			label: "Estimate",
+			icon: "timer",
+			hint: estimate != null ? formatEstimate(estimate) : undefined,
+			children: [
+				...ESTIMATE_PRESETS.map((h) => ({
+					key: `estimate-${h}`,
+					label: formatEstimate(h),
+					icon: "timer",
+					active: h === estimate,
+					run: () => void tasks.setField(id, "estimate", h),
+				})),
+				{ key: "estimate-custom", label: "Custom…", icon: "pencil", run: editAll },
+				...(estimate != null
+					? (["separator", { key: "estimate-clear", label: "Clear estimate", icon: "x", run: () => void tasks.setField(id, "estimate", null) }] as DragMenuEntry[])
+					: []),
+			],
 		},
 		{
 			key: "project",

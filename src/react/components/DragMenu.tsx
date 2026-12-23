@@ -2,6 +2,8 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import { createPortal } from "react-dom";
 import { Icon } from "./Props";
 
+const SUBMENU_DELAY_MS = 300;
+
 export interface DragMenuItem {
 	key: string;
 	label: string;
@@ -144,11 +146,30 @@ export function DragMenu({
 	const state = useRef({ entries, focus, open, onClose });
 	state.current = { entries, focus, open, onClose };
 
-	const focusPath = (p: Path) => {
+	const intent = useRef<number | null>(null);
+	useEffect(() => () => {
+		if (intent.current != null) window.clearTimeout(intent.current);
+	}, []);
+
+	const focusPath = (p: Path, hover = false) => {
 		setFocus(p);
+		if (intent.current != null) {
+			window.clearTimeout(intent.current);
+			intent.current = null;
+		}
 		const item = itemAt(state.current.entries, p);
-		if (item?.children?.length) setOpen(p);
-		else setOpen(p.slice(0, -1));
+		const target = item?.children?.length ? p : p.slice(0, -1);
+		const cur = state.current.open;
+		if (target.join(".") === cur.join(".")) return;
+		const leaving = hover && cur.length > 0 && p.length <= cur.length;
+		if (leaving) {
+			intent.current = window.setTimeout(() => {
+				intent.current = null;
+				setOpen(target);
+			}, SUBMENU_DELAY_MS);
+		} else {
+			setOpen(target);
+		}
 	};
 
 	const pick = (p: Path): boolean => {
@@ -204,7 +225,7 @@ export function DragMenu({
 		};
 		const move = (cx: number, cy: number) => {
 			const p = hitAt(cx, cy);
-			if (p) focusRef.current(p);
+			if (p) focusRef.current(p, true);
 		};
 		const end = (cx: number, cy: number) => {
 			if (finished) return;
@@ -333,7 +354,7 @@ export function DragMenu({
 					anchor={lv.anchor}
 					focus={focus}
 					open={open}
-					onFocus={focusPath}
+					onFocus={(p: Path) => focusPath(p, true)}
 					onPick={(p) => void pick(p)}
 					registerEl={(l, el) => {
 						panels.current[l] = el;

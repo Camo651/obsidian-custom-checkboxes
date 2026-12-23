@@ -2624,3 +2624,40 @@ body .modal-container.ccb-drawer.has-keyboard .modal.ccb-new-task-modal {
   margin: 4px 6px;
   background: var(--background-modifier-border);
 }
+
+.ccb-estimate-pop {
+  width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ccb-estimate-presets {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+
+.ccb-estimate-preset {
+  padding: 4px 0;
+  font-size: var(--font-ui-small);
+  box-shadow: none;
+}
+
+.ccb-estimate-preset.is-selected {
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.ccb-estimate-input {
+  width: 100%;
+}
+
+.ccb-estimate-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-faint);
+}

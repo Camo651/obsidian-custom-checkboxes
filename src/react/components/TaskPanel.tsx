@@ -18,6 +18,8 @@ import { useSettings, useVariantMap } from "../hooks/useSettings";
 import { useCheckboxInteractions } from "../hooks/useCheckboxInteractions";
 import { CheckboxIcon } from "./CheckboxIcon";
 import { DatePicker, formatDay, isPast } from "./DatePicker";
+import { EstimatePicker } from "./EstimatePicker";
+import { readEstimate } from "../../tasks/estimate";
 import { plainTitle } from "../../tasks/taskLine";
 import {
 	type TaskRef,
@@ -54,6 +56,7 @@ const KNOWN_KEYS = new Set([
 	"notBeforeReason",
 	"completeBy",
 	"completeByReason",
+	"estimate",
 	"project",
 	"projects",
 	"contexts",
@@ -627,6 +630,13 @@ export function TaskDetails({
 							/>
 						)}
 					</div>
+				</Prop>
+				<Prop label="Estimate" icon="timer">
+					<EstimatePicker
+						value={readEstimate(fm.estimate)}
+						placeholder="No estimate"
+						onChange={(h) => void tasks.setField(id, "estimate", h)}
+					/>
 				</Prop>
 				<Prop label="Project" icon="folder-kanban">
 					<span className="ccb-task-inline">

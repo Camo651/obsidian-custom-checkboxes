@@ -44,6 +44,7 @@ export interface NewTaskOptions {
 	scheduled?: string | null;
 	notBefore?: string | null;
 	completeBy?: string | null;
+	estimate?: number | null;
 }
 
 export interface TaskSnapshot {
@@ -1339,6 +1340,7 @@ export class TaskNoteService {
 		if (opts.parent) lines.push(`parent: ${yamlString(this.linkTo(opts.parent, path))}`);
 		if (opts.notBefore) lines.push(`notBefore: ${opts.notBefore}`);
 		if (opts.completeBy) lines.push(`completeBy: ${opts.completeBy}`);
+		if (opts.estimate) lines.push(`estimate: ${opts.estimate}`);
 		lines.push("blockedBy: []", `dateCreated: ${localIsoNow(now)}`);
 		if (isCompletedChar(char, variants)) {
 			lines.push(`completedDate: ${localDate(now)}`);
@@ -1386,7 +1388,7 @@ export class TaskNoteService {
 		await this.app.fileManager.processFrontMatter(file, (front) => {
 			for (const key of [
 				"taskId", "title", "status", "scheduled", "notBefore", "notBeforeReason",
-				"completeByReason", "project", "parent", "blockedBy", "completedDate",
+				"completeByReason", "estimate", "project", "parent", "blockedBy", "completedDate",
 				"context", "priority", "due", "projects", "contexts",
 			]) {
 				delete front[key];

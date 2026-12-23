@@ -13,6 +13,7 @@ import {
 } from "../../lists/fields";
 import { asString, StatusIcon, useTasksVersion } from "./TaskPanel";
 import { formatDay, formatDayShort, isPast } from "./DatePicker";
+import { formatEstimate, readEstimate } from "../../tasks/estimate";
 import { ProjectIcon } from "./ProjectChip";
 import { Icon } from "./Props";
 import { ListView } from "./ListView";
@@ -41,6 +42,7 @@ export function TaskListRow({
 	const closed = variantMap.get(char)?.completed ?? false;
 	const scheduled = asString(fm.scheduled).slice(0, 10);
 	const completeBy = (asString(fm.completeBy) || asString(fm.due)).slice(0, 10);
+	const estimate = readEstimate(fm.estimate);
 	const project = showProject
 		? tasks.resolveProject(fm.project, snap.file.path)
 		: null;
@@ -95,6 +97,12 @@ export function TaskListRow({
 				<span className="ccb-list-task-meta" title={`Scheduled ${formatDay(scheduled)}`}>
 					<Icon name="calendar" />
 					{formatDayShort(scheduled)}
+				</span>
+			)}
+			{estimate != null && (
+				<span className="ccb-list-task-meta" title={`Estimate: ${estimate} h`}>
+					<Icon name="timer" />
+					{formatEstimate(estimate)}
 				</span>
 			)}
 			{completeBy && (

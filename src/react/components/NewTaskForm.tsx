@@ -4,6 +4,7 @@ import { useApp, useTaskNotes } from "../contexts";
 import { useVariantMap } from "../hooks/useSettings";
 import { StatusIcon } from "./TaskPanel";
 import { DatePicker } from "./DatePicker";
+import { EstimatePicker } from "./EstimatePicker";
 import { ProjectIcon } from "./ProjectChip";
 import { Icon } from "./Props";
 import { ProjectPickerModal, TaskPickerModal } from "../../obsidian/pickers";
@@ -116,6 +117,7 @@ export function NewTaskForm({
 	const [parent, setParent] = useState<TFile | null>(defaults.parent ?? null);
 	const [scheduled, setScheduled] = useState<string | null>(defaults.scheduled ?? null);
 	const [notBefore, setNotBefore] = useState<string | null>(null);
+	const [estimate, setEstimate] = useState<number | null>(null);
 	const [completeBy, setCompleteBy] = useState<string | null>(null);
 	const [more, setMore] = useState(false);
 	const [busy, setBusy] = useState(false);
@@ -147,6 +149,7 @@ export function NewTaskForm({
 			parent,
 			scheduled,
 			notBefore,
+			estimate,
 			completeBy,
 		});
 		setBusy(false);
@@ -271,6 +274,7 @@ export function NewTaskForm({
 					placeholder="Complete by"
 					onChange={setCompleteBy}
 				/>
+				<EstimatePicker value={estimate} placeholder="Estimate" onChange={setEstimate} />
 			</div>
 			<div className="ccb-new-task-foot">
 				<div className="ccb-new-task-actions">
