@@ -142,10 +142,7 @@ export function taskMenuEntries({
 			key: "status",
 			label: "Status",
 			icon: "circle-dot",
-			children: [
-				...settings.variants.filter((v) => v.character === "x" || v.character === "/").sort((a) => (a.character === "x" ? -1 : 1)),
-				...settings.variants.filter((v) => v.character !== "x" && v.character !== "/"),
-			].map((v) => ({
+			children: settings.variants.map((v) => ({
 				key: `status-${v.character || "open"}`,
 				label: v.name || "Open",
 				iconNode: <CheckboxIcon char={v.character} variant={v} interactive={false} />,
