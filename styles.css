@@ -1979,6 +1979,9 @@ body .modal-container.ccb-drawer.has-keyboard .modal.ccb-new-task-modal {
   gap: 8px;
   padding: 2px 6px;
   min-height: 28px;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
   border-radius: 4px;
   cursor: pointer;
   font-size: var(--font-ui-small);
@@ -3076,4 +3079,18 @@ body .modal-container.ccb-drawer.has-keyboard .modal.ccb-new-task-modal {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.ccb-drag-menu.is-drilled {
+  touch-action: pan-y;
+}
+
+.ccb-drag-back {
+  color: var(--text-muted);
+  font-weight: var(--font-semibold);
+}
+
+.is-phone .ccb-drag-item,
+.is-tablet .ccb-drag-item {
+  padding: 9px 12px;
 }

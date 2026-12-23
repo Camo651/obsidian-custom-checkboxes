@@ -339,6 +339,7 @@ export function useQuickEditTrigger(open: (at: QuickEditAt, drag: boolean) => vo
 			onContextMenu: (e: React.MouseEvent) => {
 				if (skip(e.target)) return;
 				e.preventDefault();
+				if (fired.current) return;
 				cancel();
 				fired.current = true;
 				open({ x: e.clientX, y: e.clientY }, false);
@@ -393,7 +394,38 @@ export function taskMenuEntries({
 			? (["separator", { key: `${key}-clear`, label: clearLabel, icon: "x", run: () => set(null) }] as DragMenuEntry[])
 			: []),
 	];
+	const done = settings.variants.find((v) => v.character === "x") ?? settings.variants.find((v) => v.completed);
+	const doing = settings.variants.find((v) => v.character === "/");
+	const quick: DragMenuEntry[] = [
+		...days.map((d) => ({
+			key: `quick-${d.label}`,
+			label: d.label,
+			icon: d.label === "Today" ? "sun" : d.label === "Tomorrow" ? "sunrise" : "calendar-range",
+			active: d.day === scheduled,
+			run: () => void tasks.setScheduled(id, d.day),
+		})),
+		...(done
+			? [{
+				key: "quick-done",
+				label: done.name || "Done",
+				iconNode: <CheckboxIcon char={done.character} variant={done} interactive={false} />,
+				active: done.character === char,
+				run: () => void tasks.setStatusChar(id, done.character),
+			}]
+			: []),
+		...(doing
+			? [{
+				key: "quick-doing",
+				label: doing.name || "In progress",
+				iconNode: <CheckboxIcon char={doing.character} variant={doing} interactive={false} />,
+				active: doing.character === char,
+				run: () => void tasks.setStatusChar(id, doing.character),
+			}]
+			: []),
+	];
 	return [
+		...quick,
+		"separator",
 		{
 			key: "status",
 			label: "Status",
@@ -411,58 +443,6 @@ export function taskMenuEntries({
 			label: "Reschedule",
 			icon: "calendar",
 			children: dateMenu("schedule", scheduled, (d) => void tasks.setScheduled(id, d), "Unschedule"),
-		},
-		{
-			key: "due",
-			label: "Complete by",
-			icon: "flag",
-			children: dateMenu(
-				"due",
-				completeBy,
-				(d) =>
-					void tasks
-						.setField(id, "completeBy", d)
-						.then(() => (fm.due != null ? tasks.setField(id, "due", null) : undefined)),
-				"Remove deadline",
-			),
-		},
-		{
-			key: "start",
-			label: "Can't start before",
-			icon: "hourglass",
-			children: dateMenu("start", notBefore, (d) => void tasks.setField(id, "notBefore", d), "Clear"),
-		},
-		{
-			key: "estimate",
-			label: "Estimate",
-			icon: "timer",
-			hint: estimate != null ? formatEstimate(estimate) : undefined,
-			children: [
-				...ESTIMATE_PRESETS.map((h) => ({
-					key: `estimate-${h}`,
-					label: formatEstimate(h),
-					icon: "timer",
-					active: h === estimate,
-					run: () => void tasks.setField(id, "estimate", h),
-				})),
-				{ key: "estimate-custom", label: "Custom…", icon: "pencil", run: editAll },
-				...(estimate != null
-					? (["separator", { key: "estimate-clear", label: "Clear estimate", icon: "x", run: () => void tasks.setField(id, "estimate", null) }] as DragMenuEntry[])
-					: []),
-			],
-		},
-		{
-			key: "focus",
-			label: "Focus",
-			icon: "brain",
-			hint: focusLabel(readFocus(fm.focus)),
-			children: FOCUS_LEVELS.map((f) => ({
-				key: `focus-${f.level}`,
-				label: f.label,
-				icon: f.icon,
-				active: readFocus(fm.focus) === f.level,
-				run: () => void tasks.setField(id, "focus", f.level === "full" ? null : f.level),
-			})),
 		},
 		{
 			key: "project",
@@ -505,33 +485,57 @@ export function taskMenuEntries({
 					: []),
 			],
 		},
-		"separator",
-		{ key: "edit", label: "Edit all fields…", icon: "sliders-horizontal", run: editAll },
-		{ key: "details", label: "Open in sidebar", icon: "panel-right", run: showPanel },
 		{
-			key: "open",
-			label: "Open note",
-			icon: "file-text",
+			key: "estimate",
+			label: "Estimate",
+			icon: "timer",
+			hint: estimate != null ? formatEstimate(estimate) : undefined,
 			children: [
-				{ key: "open-here", label: "In this tab", icon: "file-text", run: () => void app.workspace.getLeaf(false).openFile(snap.file) },
-				{ key: "open-tab", label: "In a new tab", icon: "file-plus", run: () => void app.workspace.getLeaf("tab").openFile(snap.file) },
-				{ key: "open-split", label: "To the side", icon: "columns-2", run: () => void app.workspace.getLeaf("split").openFile(snap.file) },
+				...ESTIMATE_PRESETS.map((h) => ({
+					key: `estimate-${h}`,
+					label: formatEstimate(h),
+					icon: "timer",
+					active: h === estimate,
+					run: () => void tasks.setField(id, "estimate", h),
+				})),
+				{ key: "estimate-custom", label: "Custom…", icon: "pencil", run: editAll },
+				...(estimate != null
+					? (["separator", { key: "estimate-clear", label: "Clear estimate", icon: "x", run: () => void tasks.setField(id, "estimate", null) }] as DragMenuEntry[])
+					: []),
 			],
 		},
-		"separator",
 		{
-			key: "delete",
-			label: "Delete task…",
-			icon: "trash-2",
-			danger: true,
-			run: () =>
-				new ConfirmModal(
-					app,
-					"Delete task?",
-					`"${title}" will be moved to the trash. Lines that showed it become plain checkboxes.`,
-					"Delete",
-					() => void tasks.deleteTask(id).then((ok) => ok && clearPanelIf()),
-				).open(),
+			key: "focus",
+			label: "Focus",
+			icon: "brain",
+			hint: focusLabel(readFocus(fm.focus)),
+			children: FOCUS_LEVELS.map((f) => ({
+				key: `focus-${f.level}`,
+				label: f.label,
+				icon: f.icon,
+				active: readFocus(fm.focus) === f.level,
+				run: () => void tasks.setField(id, "focus", f.level === "full" ? null : f.level),
+			})),
+		},
+		{
+			key: "due",
+			label: "Complete by",
+			icon: "flag",
+			children: dateMenu(
+				"due",
+				completeBy,
+				(d) =>
+					void tasks
+						.setField(id, "completeBy", d)
+						.then(() => (fm.due != null ? tasks.setField(id, "due", null) : undefined)),
+				"Remove deadline",
+			),
+		},
+		{
+			key: "start",
+			label: "Can't start before",
+			icon: "hourglass",
+			children: dateMenu("start", notBefore, (d) => void tasks.setField(id, "notBefore", d), "Clear"),
 		},
 	];
 }

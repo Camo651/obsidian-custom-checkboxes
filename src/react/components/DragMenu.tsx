@@ -2,7 +2,8 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import { createPortal } from "react-dom";
 import { Icon } from "./Props";
 
-const SUBMENU_DELAY_MS = 300;
+const NARROW_PX = 600;
+const FINGER_GAP = 16;
 
 export interface DragMenuItem {
 	key: string;
@@ -20,110 +21,32 @@ export type DragMenuEntry = DragMenuItem | "separator";
 
 type Path = number[];
 
+const BACK = -1;
+
 function itemsOf(entries: DragMenuEntry[]): DragMenuItem[] {
 	return entries.filter((e): e is DragMenuItem => e !== "separator");
 }
 
-function itemAt(entries: DragMenuEntry[], path: Path): DragMenuItem | null {
+function listAt(entries: DragMenuEntry[], path: Path): DragMenuEntry[] {
 	let list = entries;
-	let item: DragMenuItem | null = null;
 	for (const i of path) {
-		item = itemsOf(list)[i] ?? null;
-		if (!item) return null;
-		list = item.children ?? [];
+		const item = itemsOf(list)[i];
+		if (!item?.children) return list;
+		list = item.children;
 	}
-	return item;
+	return list;
 }
 
-function samePrefix(a: Path, b: Path): boolean {
-	return a.length <= b.length && a.every((v, i) => v === b[i]);
-}
-
-function Panel({
-	entries,
-	level,
-	anchor,
-	focus,
-	open,
-	onFocus,
-	onPick,
-	registerEl,
-}: {
-	entries: DragMenuEntry[];
-	level: number;
-	anchor: { x: number; y: number; alignRight?: number };
-	focus: Path;
-	open: Path;
-	onFocus: (p: Path) => void;
-	onPick: (p: Path) => void;
-	registerEl: (level: number, el: HTMLDivElement | null) => void;
-}) {
-	const ref = useRef<HTMLDivElement | null>(null);
-	const [pos, setPos] = useState({ left: anchor.x, top: anchor.y, visible: false });
-	useLayoutEffect(() => {
-		const el = ref.current;
-		if (!el) return;
-		const m = 6;
-		const r = el.getBoundingClientRect();
-		const vw = window.innerWidth;
-		const vh = window.innerHeight;
-		let left = anchor.x;
-		if (left + r.width + m > vw) {
-			left = anchor.alignRight != null ? anchor.alignRight - r.width : vw - r.width - m;
-		}
-		left = Math.max(m, Math.min(left, vw - r.width - m));
-		let top = anchor.y;
-		if (top + r.height + m > vh) top = level === 0 ? anchor.y - r.height : vh - r.height - m;
-		top = Math.max(m, top);
-		setPos({ left, top, visible: true });
-	}, [anchor.x, anchor.y, anchor.alignRight, level]);
-	let idx = -1;
-	const prefix = open.slice(0, level);
-	return (
-		<div
-			ref={(el) => {
-				ref.current = el;
-				registerEl(level, el);
-			}}
-			role="menu"
-			className="ccb-drag-menu"
-			style={{ left: pos.left, top: pos.top, visibility: pos.visible ? "visible" : "hidden" }}
-		>
-			{entries.map((entry, i) => {
-				if (entry === "separator") return <div key={`sep-${i}`} className="ccb-drag-sep" />;
-				idx += 1;
-				const path = [...prefix, idx];
-				const focused = focus.length === path.length && samePrefix(path, focus);
-				const expanded = open.length > level && open[level] === idx && samePrefix(prefix, open);
-				return (
-					<div
-						key={entry.key}
-						role="menuitem"
-						data-ccb-drag-path={path.join(".")}
-						className={
-							"ccb-drag-item" +
-							(focused || expanded ? " is-focused" : "") +
-							(entry.danger ? " is-danger" : "") +
-							(entry.active ? " is-active" : "")
-						}
-						onMouseMove={() => !focused && onFocus(path)}
-						onClick={() => onPick(path)}
-					>
-						<span className="ccb-drag-icon">
-							{entry.iconNode ?? (entry.icon ? <Icon name={entry.icon} /> : null)}
-						</span>
-						<span className="ccb-drag-label">{entry.label}</span>
-						{entry.hint && <span className="ccb-drag-hint">{entry.hint}</span>}
-						{entry.children && (
-							<span className="ccb-drag-chevron">
-								<Icon name="chevron-right" />
-							</span>
-						)}
-					</div>
-				);
-			})}
-		</div>
-	);
+function titleAt(entries: DragMenuEntry[], path: Path): string {
+	let list = entries;
+	let label = "";
+	for (const i of path) {
+		const item = itemsOf(list)[i];
+		if (!item?.children) break;
+		label = item.label;
+		list = item.children;
+	}
+	return label;
 }
 
 export function DragMenu({
@@ -139,55 +62,77 @@ export function DragMenu({
 	dragMode: boolean;
 	onClose: () => void;
 }) {
-	const [focus, setFocus] = useState<Path>([]);
-	const [open, setOpen] = useState<Path>([]);
-	const panels = useRef<(HTMLDivElement | null)[]>([]);
+	const [path, setPath] = useState<Path>([]);
+	const [focus, setFocus] = useState<number | null>(null);
 	const root = useRef<HTMLDivElement | null>(null);
-	const state = useRef({ entries, focus, open, onClose });
-	state.current = { entries, focus, open, onClose };
+	const panel = useRef<HTMLDivElement | null>(null);
+	const [pos, setPos] = useState<{ left: number; top: number; visible: boolean }>({
+		left: x,
+		top: y,
+		visible: false,
+	});
+	const anchor = useRef<{ left: number; top: number } | null>(null);
 
-	const intent = useRef<number | null>(null);
-	useEffect(() => () => {
-		if (intent.current != null) window.clearTimeout(intent.current);
-	}, []);
+	const list = listAt(entries, path);
+	const items = itemsOf(list);
+	const state = useRef({ entries, path, focus, items, onClose });
+	state.current = { entries, path, focus, items, onClose };
 
-	const focusPath = (p: Path, hover = false) => {
-		setFocus(p);
-		if (intent.current != null) {
-			window.clearTimeout(intent.current);
-			intent.current = null;
+	useLayoutEffect(() => {
+		const el = panel.current;
+		if (!el) return;
+		const m = 6;
+		const r = el.getBoundingClientRect();
+		const vw = window.innerWidth;
+		const vh = window.innerHeight;
+		if (anchor.current) {
+			const top = Math.max(m, Math.min(anchor.current.top, vh - r.height - m));
+			setPos({ left: anchor.current.left, top, visible: true });
+			return;
 		}
-		const item = itemAt(state.current.entries, p);
-		const target = item?.children?.length ? p : p.slice(0, -1);
-		const cur = state.current.open;
-		if (target.join(".") === cur.join(".")) return;
-		const leaving = hover && cur.length > 0 && p.length <= cur.length;
-		if (leaving) {
-			intent.current = window.setTimeout(() => {
-				intent.current = null;
-				setOpen(target);
-			}, SUBMENU_DELAY_MS);
+		let left: number;
+		let top: number;
+		if (vw < NARROW_PX) {
+			left = Math.max(m, Math.min(x - r.width / 2, vw - r.width - m));
+			top = y - FINGER_GAP - r.height;
+			if (top < m) top = Math.min(y + FINGER_GAP * 2, vh - r.height - m);
 		} else {
-			setOpen(target);
+			left = x + 2;
+			if (left + r.width + m > vw) left = x - r.width - 2;
+			top = y + 2;
+			if (top + r.height + m > vh) top = y - r.height - 2;
 		}
+		left = Math.max(m, Math.min(left, vw - r.width - m));
+		top = Math.max(m, top);
+		anchor.current = { left, top };
+		setPos({ left, top, visible: true });
+	}, [x, y, path.length]);
+
+	const drill = (i: number) => {
+		setPath([...state.current.path, i]);
+		setFocus(null);
+	};
+	const back = () => {
+		setPath(state.current.path.slice(0, -1));
+		setFocus(null);
 	};
 
-	const pick = (p: Path): boolean => {
-		const item = itemAt(state.current.entries, p);
-		if (!item) return false;
+	const pick = (i: number) => {
+		if (i === BACK) {
+			back();
+			return;
+		}
+		const item = state.current.items[i];
+		if (!item) return;
 		if (item.children?.length) {
-			setOpen(p);
-			setFocus(p);
-			return false;
+			drill(i);
+			return;
 		}
 		state.current.onClose();
 		item.run?.();
-		return true;
 	};
 	const pickRef = useRef(pick);
 	pickRef.current = pick;
-	const focusRef = useRef(focusPath);
-	focusRef.current = focusPath;
 
 	useEffect(() => {
 		const down = (e: Event) => {
@@ -217,27 +162,36 @@ export function DragMenu({
 	useEffect(() => {
 		if (!dragMode) return;
 		let finished = false;
-		const hitAt = (cx: number, cy: number): Path | null => {
+		let moved = false;
+		let origin: { x: number; y: number } | null = null;
+		const hitAt = (cx: number, cy: number): number | null => {
 			const el = document.elementFromPoint(cx, cy);
-			const item = el?.closest<HTMLElement>("[data-ccb-drag-path]");
+			const item = el?.closest<HTMLElement>("[data-ccb-drag-idx]");
 			if (!item || !root.current?.contains(item)) return null;
-			return (item.dataset.ccbDragPath ?? "").split(".").map(Number);
+			const n = Number(item.dataset.ccbDragIdx);
+			return Number.isNaN(n) ? null : n;
 		};
 		const move = (cx: number, cy: number) => {
-			const p = hitAt(cx, cy);
-			if (p) focusRef.current(p, true);
+			if (!origin) origin = { x: cx, y: cy };
+			else if (Math.hypot(cx - origin.x, cy - origin.y) > 6) moved = true;
+			setFocus(hitAt(cx, cy));
 		};
-		const end = (cx: number, cy: number) => {
+		const end = (cx: number, cy: number, keepTouchEnd: boolean) => {
 			if (finished) return;
 			finished = true;
-			const p = hitAt(cx, cy);
-			if (p) pickRef.current(p);
+			detach(keepTouchEnd);
+			const i = moved ? hitAt(cx, cy) : null;
+			if (i != null) pickRef.current(i);
+			else setFocus(null);
 		};
 		const onPointerMove = (e: PointerEvent) => move(e.clientX, e.clientY);
 		const onPointerUp = (e: PointerEvent) => {
 			e.preventDefault();
 			e.stopPropagation();
-			end(e.clientX, e.clientY);
+			end(e.clientX, e.clientY, e.pointerType !== "mouse");
+		};
+		const onPointerCancel = (e: PointerEvent) => {
+			if (e.pointerType === "mouse") end(e.clientX, e.clientY, false);
 		};
 		const onTouchMove = (e: TouchEvent) => {
 			const t = e.touches[0];
@@ -249,59 +203,54 @@ export function DragMenu({
 			const t = e.changedTouches[0];
 			if (!t) return;
 			if (e.cancelable) e.preventDefault();
-			end(t.clientX, t.clientY);
+			end(t.clientX, t.clientY, false);
+			detach(false);
+		};
+		const detach = (keepTouchEnd = false) => {
+			document.removeEventListener("pointermove", onPointerMove, true);
+			document.removeEventListener("pointerup", onPointerUp, true);
+			document.removeEventListener("pointercancel", onPointerCancel, true);
+			document.removeEventListener("touchmove", onTouchMove, true);
+			if (keepTouchEnd) return;
+			document.removeEventListener("touchend", onTouchEnd, true);
+			document.removeEventListener("touchcancel", onTouchEnd, true);
 		};
 		document.addEventListener("pointermove", onPointerMove, true);
 		document.addEventListener("pointerup", onPointerUp, true);
+		document.addEventListener("pointercancel", onPointerCancel, true);
 		document.addEventListener("touchmove", onTouchMove, { capture: true, passive: false });
 		document.addEventListener("touchend", onTouchEnd, { capture: true, passive: false });
-		return () => {
-			document.removeEventListener("pointermove", onPointerMove, true);
-			document.removeEventListener("pointerup", onPointerUp, true);
-			document.removeEventListener("touchmove", onTouchMove, true);
-			document.removeEventListener("touchend", onTouchEnd, true);
-		};
+		document.addEventListener("touchcancel", onTouchEnd, { capture: true, passive: false });
+		return () => detach(false);
 	}, [dragMode]);
 
 	useEffect(() => {
 		const key = (e: KeyboardEvent) => {
-			const { entries: all, focus: f, open: o } = state.current;
+			const { path: p, focus: f, items: all } = state.current;
 			const claim = () => {
 				e.preventDefault();
 				e.stopPropagation();
 				e.stopImmediatePropagation();
 			};
-			const level = f.length ? f.length - 1 : 0;
-			const parent = f.slice(0, level);
-			const list = level === 0 ? all : (itemAt(all, parent)?.children ?? []);
-			const n = itemsOf(list).length;
-			const cur = f.length ? f[level] : -1;
+			const first = p.length ? BACK : 0;
+			const last = all.length - 1;
 			if (e.key === "Escape") {
 				claim();
-				if (o.length) {
-					setOpen(o.slice(0, -1));
-					setFocus(o);
-				} else onClose();
+				if (p.length) back();
+				else onClose();
 			} else if (e.key === "ArrowDown") {
 				claim();
-				focusRef.current([...parent, (cur + 1) % n]);
+				setFocus(f == null || f >= last ? first : f + 1);
 			} else if (e.key === "ArrowUp") {
 				claim();
-				focusRef.current([...parent, cur <= 0 ? n - 1 : cur - 1]);
-			} else if (e.key === "ArrowRight") {
+				setFocus(f == null || f <= first ? last : f - 1);
+			} else if (e.key === "ArrowRight" && f != null && f !== BACK) {
 				claim();
-				const item = itemAt(all, f);
-				if (item?.children?.length) {
-					setOpen(f);
-					setFocus([...f, 0]);
-				}
-			} else if (e.key === "ArrowLeft") {
+				if (all[f]?.children?.length) drill(f);
+			} else if (e.key === "ArrowLeft" && p.length) {
 				claim();
-				if (f.length > 1) {
-					setFocus(f.slice(0, -1));
-					setOpen(f.slice(0, -2));
-				}
-			} else if (e.key === "Enter" && f.length) {
+				back();
+			} else if (e.key === "Enter" && f != null) {
 				claim();
 				pickRef.current(f);
 			}
@@ -310,30 +259,8 @@ export function DragMenu({
 		return () => document.removeEventListener("keydown", key, true);
 	}, [onClose]);
 
-	const levels: { entries: DragMenuEntry[]; anchor: { x: number; y: number; alignRight?: number } }[] = [
-		{ entries, anchor: { x, y } },
-	];
-	for (let l = 0; l < open.length; l++) {
-		const item = itemAt(entries, open.slice(0, l + 1));
-		if (!item?.children?.length) break;
-		const parentEl = panels.current[l];
-		const rowEl = parentEl?.querySelector<HTMLElement>(
-			`[data-ccb-drag-path="${open.slice(0, l + 1).join(".")}"]`,
-		);
-		const pr = parentEl?.getBoundingClientRect();
-		const rr = rowEl?.getBoundingClientRect();
-		const narrow = window.innerWidth < 600;
-		levels.push({
-			entries: item.children,
-			anchor:
-				pr && rr
-					? narrow
-						? { x: pr.left + 24, y: rr.bottom - 4 }
-						: { x: pr.right - 4, y: rr.top - 5, alignRight: pr.left + 4 }
-					: { x, y },
-		});
-	}
-
+	const title = path.length ? titleAt(entries, path) : "";
+	let idx = -1;
 	return createPortal(
 		<div
 			ref={root}
@@ -346,21 +273,61 @@ export function DragMenu({
 			}}
 			onDoubleClick={(e) => e.stopPropagation()}
 		>
-			{levels.map((lv, level) => (
-				<Panel
-					key={level === 0 ? "root" : open.slice(0, level).join(".")}
-					entries={lv.entries}
-					level={level}
-					anchor={lv.anchor}
-					focus={focus}
-					open={open}
-					onFocus={(p: Path) => focusPath(p, true)}
-					onPick={(p) => void pick(p)}
-					registerEl={(l, el) => {
-						panels.current[l] = el;
-					}}
-				/>
-			))}
+			<div
+				ref={panel}
+				role="menu"
+				className={"ccb-drag-menu" + (path.length ? " is-drilled" : "")}
+				style={{ left: pos.left, top: pos.top, visibility: pos.visible ? "visible" : "hidden" }}
+			>
+				{path.length > 0 && (
+					<>
+						<div
+							role="menuitem"
+							data-ccb-drag-idx={BACK}
+							className={"ccb-drag-item ccb-drag-back" + (focus === BACK ? " is-focused" : "")}
+							onMouseMove={() => focus !== BACK && setFocus(BACK)}
+							onClick={() => pick(BACK)}
+						>
+							<span className="ccb-drag-icon">
+								<Icon name="chevron-left" />
+							</span>
+							<span className="ccb-drag-label">{title}</span>
+						</div>
+						<div className="ccb-drag-sep" />
+					</>
+				)}
+				{list.map((entry, i) => {
+					if (entry === "separator") return <div key={`sep-${i}`} className="ccb-drag-sep" />;
+					idx += 1;
+					const n = idx;
+					return (
+						<div
+							key={entry.key}
+							role="menuitem"
+							data-ccb-drag-idx={n}
+							className={
+								"ccb-drag-item" +
+								(focus === n ? " is-focused" : "") +
+								(entry.danger ? " is-danger" : "") +
+								(entry.active ? " is-active" : "")
+							}
+							onMouseMove={() => focus !== n && setFocus(n)}
+							onClick={() => pick(n)}
+						>
+							<span className="ccb-drag-icon">
+								{entry.iconNode ?? (entry.icon ? <Icon name={entry.icon} /> : null)}
+							</span>
+							<span className="ccb-drag-label">{entry.label}</span>
+							{entry.hint && <span className="ccb-drag-hint">{entry.hint}</span>}
+							{entry.children && (
+								<span className="ccb-drag-chevron">
+									<Icon name="chevron-right" />
+								</span>
+							)}
+						</div>
+					);
+				})}
+			</div>
 		</div>,
 		document.body,
 	);
