@@ -5,6 +5,7 @@ import type { CheckboxService } from "../state/CheckboxService";
 import type { MenuService } from "../state/MenuService";
 import type { TaskNoteService } from "../tasks/TaskNoteService";
 import type { TaskPanelController } from "../tasks/TaskPanelController";
+import type { CalendarEvents } from "../timeline/events";
 
 /**
  * Bag of services that the React tree consumes.
@@ -17,6 +18,7 @@ export interface AppServices {
 	menu: MenuService;
 	tasks: TaskNoteService;
 	taskPanel: TaskPanelController;
+	calendar: CalendarEvents;
 }
 
 const ServicesContext = createContext<AppServices | null>(null);

@@ -41,6 +41,8 @@ export interface CustomCheckboxesSettings {
 	sortTasksByStatus: boolean;
 	statusSortOrder: string;
 	homepageInNewTabs: boolean;
+	timelineDayStart: string;
+	timelineDayEnd: string;
 }
 
 /** The duration of a long press to open the menu. */
@@ -81,6 +83,8 @@ export const DEFAULT_SETTINGS: CustomCheckboxesSettings = {
 	sortTasksByStatus: true,
 	statusSortOrder: "x-p/! ?>vs+",
 	homepageInNewTabs: true,
+	timelineDayStart: "09:00",
+	timelineDayEnd: "18:00",
 };
 
 /** Matches a task list line:  - [x] something */

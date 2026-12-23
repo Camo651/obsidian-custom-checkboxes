@@ -31,6 +31,8 @@ import {
 } from "./src/obsidian/HomeViews";
 import { TaskNoteService } from "./src/tasks/TaskNoteService";
 import { TaskPanelController } from "./src/tasks/TaskPanelController";
+import { CalendarEvents } from "./src/timeline/events";
+import { TIMELINE_VIEW_TYPE, TimelineView } from "./src/obsidian/TimelineView";
 import { childrenText, parseTaskLine } from "./src/tasks/taskLine";
 import { ProjectPickerModal } from "./src/obsidian/pickers";
 import { ProjectPageManager } from "./src/obsidian/projectPage";
@@ -106,7 +108,8 @@ export default class CustomCheckboxesPlugin extends Plugin {
 			},
 		);
 		const taskPanel = new TaskPanelController();
-		return { app: this.app, settings, checkbox, menu, tasks, taskPanel };
+		const calendar = new CalendarEvents();
+		return { app: this.app, settings, checkbox, menu, tasks, taskPanel, calendar };
 	}
 
 	/** Mount the singleton MenuRoot into body so any checkbox can open a menu. */
@@ -165,6 +168,7 @@ export default class CustomCheckboxesPlugin extends Plugin {
 		);
 		registerQueryBlocks(this, this.services!);
 		this.registerView(HOME_VIEW_TYPE, (leaf) => new HomeView(leaf, this.services!));
+		this.registerView(TIMELINE_VIEW_TYPE, (leaf) => new TimelineView(leaf, this.services!));
 		this.registerView(
 			REVIEW_VIEW_TYPE,
 			(leaf) => new WeeklyReviewView(leaf, this.services!),
@@ -395,6 +399,12 @@ export default class CustomCheckboxesPlugin extends Plugin {
 		});
 
 		this.addCommand({
+			id: "open-day-timeline",
+			name: "Open day timeline",
+			callback: () => void this.revealTimeline(),
+		});
+
+		this.addCommand({
 			id: "open-weekly-review",
 			name: "Open weekly review",
 			callback: () => void this.openSingleton(REVIEW_VIEW_TYPE),
@@ -547,6 +557,18 @@ export default class CustomCheckboxesPlugin extends Plugin {
 			cm?.dispatch({ effects: refreshProjectLinks.of(null) });
 			if (view.getMode() === "preview") view.previewMode.rerender(true);
 		});
+	}
+
+	private async revealTimeline(): Promise<void> {
+		const { workspace } = this.app;
+		let leaf = workspace.getLeavesOfType(TIMELINE_VIEW_TYPE)[0];
+		if (!leaf) {
+			const right = workspace.getRightLeaf(false);
+			if (!right) return;
+			await right.setViewState({ type: TIMELINE_VIEW_TYPE, active: true });
+			leaf = right;
+		}
+		await workspace.revealLeaf(leaf);
 	}
 
 	private async revealTaskView(): Promise<void> {

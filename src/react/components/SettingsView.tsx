@@ -176,6 +176,31 @@ export function SettingsView() {
 			</SettingItem>
 
 			<SettingItem
+				name="Timeline day"
+				desc="When your day starts and ends in the day timeline (command: Open day timeline). Tasks flow into the free time between these, in the order of the day's list."
+			>
+				<span className="ccb-timeline-hours">
+					<input
+						type="time"
+						value={settings.timelineDayStart}
+						onChange={(e) => {
+							const value = e.target.value;
+							if (value) update((s) => ({ ...s, timelineDayStart: value }));
+						}}
+					/>
+					<span>to</span>
+					<input
+						type="time"
+						value={settings.timelineDayEnd}
+						onChange={(e) => {
+							const value = e.target.value;
+							if (value) update((s) => ({ ...s, timelineDayEnd: value }));
+						}}
+					/>
+				</span>
+			</SettingItem>
+
+			<SettingItem
 				name="Make every checkbox a task note"
 				desc="Turn every new checkbox into a task note when you move off its line. When off, checkboxes stay plain until you use the button at the end of the line, the Make this line a task note hotkey, or shift-click the checkbox."
 			>

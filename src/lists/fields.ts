@@ -5,7 +5,7 @@ import { plainTitle } from "../tasks/taskLine";
 import { formatEstimate, readEstimate } from "../tasks/estimate";
 import type { FieldDef, FieldValue } from "./listQuery";
 
-const GROUP_ORDER = "p/! ?>vs+x-";
+export const GROUP_ORDER = "p/! ?>vs+x-";
 const PROJECT_STATUS_ORDER = ["active", "planned", "idea", "paused", "done", "dropped"];
 
 function str(v: unknown): string {

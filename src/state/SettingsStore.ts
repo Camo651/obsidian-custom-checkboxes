@@ -106,6 +106,10 @@ export class SettingsStore {
 				obj.homepageInNewTabs,
 				DEFAULT_SETTINGS.homepageInNewTabs,
 			),
+			timelineDayStart:
+				readString(obj.timelineDayStart) || DEFAULT_SETTINGS.timelineDayStart,
+			timelineDayEnd:
+				readString(obj.timelineDayEnd) || DEFAULT_SETTINGS.timelineDayEnd,
 		};
 		return new SettingsStore(merged, persist, debounceMs);
 	}
