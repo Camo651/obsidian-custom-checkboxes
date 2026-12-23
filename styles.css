@@ -2895,6 +2895,10 @@ body .modal-container.ccb-drawer.has-keyboard .modal.ccb-new-task-modal {
   gap: 4px;
 }
 
+.ccb-drag-menu.is-sliding {
+  transition: top 140ms ease-out;
+}
+
 .ccb-drag-menu.is-drilled {
   touch-action: pan-y;
 }

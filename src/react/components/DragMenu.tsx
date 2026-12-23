@@ -14,6 +14,7 @@ const CALENDAR_BACK_MIN_PX = 80;
 const CALENDAR_BACK_MIN_SPEED = 1.5;
 const RESUME_HOLD_MS = 200;
 const RESUME_SLOP_PX = 8;
+const ALIGN_SLIDE_MS = 140;
 
 export interface DragMenuItem {
 	key: string;
@@ -80,6 +81,8 @@ export function DragMenu({
 		visible: false,
 	});
 	const anchor = useRef<{ left: number; top: number } | null>(null);
+	const align = useRef<{ idx: number; y: number } | null>(null);
+	const [sliding, setSliding] = useState(false);
 
 	const node = nodeAt(entries, path);
 	const list = node.list;
@@ -95,6 +98,15 @@ export function DragMenu({
 		const vw = window.innerWidth;
 		const vh = window.innerHeight;
 		if (anchor.current) {
+			const want = align.current;
+			align.current = null;
+			const row = want ? el.querySelector<HTMLElement>(`[data-ccb-drag-idx="${want.idx}"]`) : null;
+			if (want && row) {
+				const rr = row.getBoundingClientRect();
+				const top = r.top + want.y - (rr.top + rr.height / 2);
+				anchor.current = { left: anchor.current.left, top: Math.max(m, Math.min(top, vh - r.height - m)) };
+				setSliding(true);
+			}
 			const top = Math.max(m, Math.min(anchor.current.top, vh - r.height - m));
 			setPos({ left: anchor.current.left, top, visible: true });
 			return;
@@ -116,6 +128,12 @@ export function DragMenu({
 		anchor.current = { left, top };
 		setPos({ left, top, visible: true });
 	}, [x, y, path.length]);
+
+	useEffect(() => {
+		if (!sliding) return;
+		const id = window.setTimeout(() => setSliding(false), ALIGN_SLIDE_MS);
+		return () => window.clearTimeout(id);
+	}, [sliding]);
 
 	const drill = (i: number) => {
 		setPath([...state.current.path, i]);
@@ -185,6 +203,9 @@ export function DragMenu({
 		let samples: { t: number; x: number; y: number; hit: number | null; cal: boolean }[] = [];
 		let cooldownUntil = 0;
 		let armedFrom: { x: number; y: number } | null = null;
+		let sticky: { idx: number; y: number } | null = null;
+		const rowHalf = () =>
+			(root.current?.querySelector("[data-ccb-drag-idx]")?.getBoundingClientRect().height ?? 36) / 2;
 		let hot: HTMLElement | null = null;
 		const releaseAt = (cx: number, cy: number): HTMLElement | null => {
 			const el = document.elementFromPoint(cx, cy);
@@ -223,12 +244,17 @@ export function DragMenu({
 			const dx = cx - first.x;
 			const { items: list, path: p } = state.current;
 			if (dx > 0) {
-				const i = first.hit;
+				const i = sticky ? sticky.idx : first.hit;
 				if (i == null || i === BACK || !opens(list[i])) return false;
+				sticky = null;
 				drill(i);
 			} else {
 				if (!p.length) return false;
+				const from = p[p.length - 1];
+				align.current = { idx: from, y: cy };
+				sticky = { idx: from, y: cy };
 				back();
+				setFocus(from);
 			}
 			navigator.vibrate?.(8);
 			samples = [];
@@ -247,6 +273,13 @@ export function DragMenu({
 				if (dist < ARM_PX) return;
 				armedFrom = null;
 			}
+			if (sticky) {
+				if (Math.abs(cy - sticky.y) < rowHalf()) {
+					setFocus(sticky.idx);
+					return;
+				}
+				sticky = null;
+			}
 			setFocus(hitAt(cx, cy));
 			markHot(releaseAt(cx, cy));
 		};
@@ -258,7 +291,7 @@ export function DragMenu({
 			markHot(null);
 			const live = moved && armedFrom == null;
 			const release = live ? releaseAt(cx, cy) : null;
-			const i = live && !release ? hitAt(cx, cy) : null;
+			const i = live && !release ? (sticky ? sticky.idx : hitAt(cx, cy)) : null;
 			if (release) release.click();
 			else if (i != null) pickRef.current(i);
 			else setFocus(null);
@@ -412,7 +445,7 @@ export function DragMenu({
 			<div
 				ref={panel}
 				role="menu"
-				className={"ccb-drag-menu" + (path.length ? " is-drilled" : "")}
+				className={"ccb-drag-menu" + (path.length ? " is-drilled" : "") + (sliding ? " is-sliding" : "")}
 				style={{ left: pos.left, top: pos.top, visibility: pos.visible ? "visible" : "hidden" }}
 			>
 				{path.length > 0 && (
