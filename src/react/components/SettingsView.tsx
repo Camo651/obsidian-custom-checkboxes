@@ -188,6 +188,44 @@ export function SettingsView() {
 			</SettingItem>
 
 			<SettingItem
+				name="Record note timelines"
+				desc="Keep a history of title and property changes in a block at the end of the note. New tasks get one; for any other note, run Add a timeline to this note. If you turn this off and on again, only the overall difference is added."
+			>
+				<Toggle
+					checked={settings.historyRecord}
+					onChange={(v) =>
+						update((s) => ({ ...s, historyRecord: v }))
+					}
+				/>
+			</SettingItem>
+
+			<SettingItem
+				name="Show note timelines"
+				desc="Draw the timeline and its comments in notes and the task sidebar. Turning this off hides them and deletes nothing."
+			>
+				<Toggle
+					checked={settings.historyShow}
+					onChange={(v) =>
+						update((s) => ({ ...s, historyShow: v }))
+					}
+				/>
+			</SettingItem>
+
+			<SettingItem
+				name="Hidden in timelines"
+				desc="Properties that are recorded but not shown, separated by commas."
+			>
+				<textarea
+					rows={3}
+					value={settings.historyHidden}
+					onChange={(e) => {
+						const value = e.target.value;
+						update((s) => ({ ...s, historyHidden: value }));
+					}}
+				/>
+			</SettingItem>
+
+			<SettingItem
 				name="Timeline day"
 				desc="When your day starts and ends in the day timeline (command: Open day timeline). Tasks flow into the free time between these, in the order of the day's list."
 			>

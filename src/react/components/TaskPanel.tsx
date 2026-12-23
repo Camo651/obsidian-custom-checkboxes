@@ -7,7 +7,7 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
-import { type Component, MarkdownRenderer, TFile } from "obsidian";
+import { type Component, MarkdownRenderer, Notice, TFile } from "obsidian";
 import {
 	useApp,
 	useMenuService,
@@ -29,6 +29,7 @@ import {
 } from "../../tasks/TaskNoteService";
 import { ProjectChip } from "./ProjectChip";
 import { Icon, Prop } from "./Props";
+import { SidebarTimeline } from "./NoteTimeline";
 import {
 	ConfirmModal,
 	ProjectPickerModal,
@@ -329,6 +330,7 @@ function NoteBody({
 	const [editing, setEditing] = useState(false);
 	const [draft, setDraft] = useState("");
 	const [tick, setTick] = useState(0);
+	const [failed, setFailed] = useState(false);
 
 	useEffect(() => {
 		const evt = app.vault.on("modify", (f) => {
@@ -369,14 +371,18 @@ function NoteBody({
 		[],
 	);
 
-	const save = (text: string) => {
+	const save = async (text: string): Promise<boolean> => {
 		if (timer.current != null) {
 			window.clearTimeout(timer.current);
 			timer.current = null;
 		}
-		if (text === saved.current) return;
+		if (text === saved.current) return true;
+		const before = saved.current;
 		saved.current = text;
-		void tasks.writeFileBody(file, text);
+		const ok = await tasks.writeFileBody(file, text).catch(() => false);
+		if (!ok) saved.current = before;
+		setFailed(!ok);
+		return ok;
 	};
 
 	const startEditing = async () => {
@@ -400,11 +406,13 @@ function NoteBody({
 						const text = e.target.value;
 						setDraft(text);
 						if (timer.current != null) window.clearTimeout(timer.current);
-						timer.current = window.setTimeout(() => save(text), 800);
+						timer.current = window.setTimeout(() => void save(text), 800);
 					}}
 					onBlur={() => {
-						save(draft);
-						setEditing(false);
+						void save(draft).then((ok) => {
+							if (ok) setEditing(false);
+							else new Notice("Your notes weren't saved: the timeline or properties in this note look damaged.");
+						});
 					}}
 					onKeyDown={(e) => {
 						if (
@@ -416,6 +424,11 @@ function NoteBody({
 						}
 					}}
 				/>
+				{failed && (
+					<div className="ccb-query-error">
+						Not saved. The timeline or properties in this note look damaged. Open the note to fix them, then click out of this box to save again.
+					</div>
+				)}
 			</div>
 		);
 	}
@@ -882,6 +895,7 @@ function TaskView({
 				version={fm}
 				empty="No notes yet. Click to write some."
 			/>
+			<SidebarTimeline file={snap.file} component={component} />
 			<div className="ccb-task-actions">
 				<button
 					className="mod-warning ccb-task-delete"
