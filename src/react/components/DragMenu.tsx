@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Props";
+import { swallowGesture } from "./outsideGesture";
 
 const NARROW_PX = 600;
 const FINGER_GAP = 16;
@@ -9,6 +10,10 @@ const FLICK_MIN_PX = 28;
 const FLICK_MIN_SPEED = 0.45;
 const FLICK_COOLDOWN_MS = 250;
 const ARM_PX = 12;
+const CALENDAR_BACK_MIN_PX = 80;
+const CALENDAR_BACK_MIN_SPEED = 1.5;
+const RESUME_HOLD_MS = 200;
+const RESUME_SLOP_PX = 8;
 
 export interface DragMenuItem {
 	key: string;
@@ -64,6 +69,9 @@ export function DragMenu({
 }) {
 	const [path, setPath] = useState<Path>([]);
 	const [focus, setFocus] = useState<number | null>(null);
+	const [drag, setDrag] = useState(dragMode ? 1 : 0);
+	const dragging = useRef(dragMode);
+	const pressed = useRef<EventTarget | null>(null);
 	const root = useRef<HTMLDivElement | null>(null);
 	const panel = useRef<HTMLDivElement | null>(null);
 	const [pos, setPos] = useState<{ left: number; top: number; visible: boolean }>({
@@ -137,11 +145,17 @@ export function DragMenu({
 
 	useEffect(() => {
 		const down = (e: Event) => {
-			if (!(e.target instanceof Node) || !root.current?.contains(e.target)) onClose();
+			if (e.target instanceof Node && root.current?.contains(e.target)) return;
+			swallowGesture();
+			e.stopPropagation();
+			e.stopImmediatePropagation();
+			if (e.cancelable) e.preventDefault();
+			onClose();
 		};
 		const id = window.setTimeout(() => {
+			document.addEventListener("pointerdown", down, true);
 			document.addEventListener("mousedown", down, true);
-			document.addEventListener("touchstart", down, true);
+			document.addEventListener("touchstart", down, { capture: true, passive: false });
 		}, 0);
 		const scroll = (e: Event) => {
 			if (e.target instanceof Node && root.current?.contains(e.target)) return;
@@ -152,6 +166,7 @@ export function DragMenu({
 		window.addEventListener("scroll", scroll, true);
 		return () => {
 			window.clearTimeout(id);
+			document.removeEventListener("pointerdown", down, true);
 			document.removeEventListener("mousedown", down, true);
 			document.removeEventListener("touchstart", down, true);
 			window.removeEventListener("blur", onClose);
@@ -161,13 +176,15 @@ export function DragMenu({
 	}, [onClose]);
 
 	useEffect(() => {
-		if (!dragMode) return;
+		if (!drag) return;
+		dragging.current = true;
+		const resumed = drag > 1;
 		let finished = false;
 		let moved = false;
 		let origin: { x: number; y: number } | null = null;
-		let samples: { t: number; x: number; y: number; hit: number | null }[] = [];
+		let samples: { t: number; x: number; y: number; hit: number | null; cal: boolean }[] = [];
 		let cooldownUntil = 0;
-		let armedFrom: number | null = null;
+		let armedFrom: { x: number; y: number } | null = null;
 		let hot: HTMLElement | null = null;
 		const releaseAt = (cx: number, cy: number): HTMLElement | null => {
 			const el = document.elementFromPoint(cx, cy);
@@ -188,15 +205,17 @@ export function DragMenu({
 			return Number.isNaN(n) ? null : n;
 		};
 		const flick = (cx: number, cy: number, now: number): boolean => {
-			samples.push({ t: now, x: cx, y: cy, hit: hitAt(cx, cy) });
+			samples.push({ t: now, x: cx, y: cy, hit: hitAt(cx, cy), cal: !!releaseAt(cx, cy) });
 			samples = samples.filter((s) => now - s.t <= FLICK_WINDOW_MS);
 			if (now < cooldownUntil || samples.length < 2) return false;
+			const onCalendar = samples.some((s) => s.cal);
 			const first = samples.find((s) => {
 				const dx = cx - s.x;
 				const dt = Math.max(1, now - s.t);
+				const strict = onCalendar && dx < 0;
 				return (
-					Math.abs(dx) >= FLICK_MIN_PX &&
-					Math.abs(dx) / dt >= FLICK_MIN_SPEED &&
+					Math.abs(dx) >= (strict ? CALENDAR_BACK_MIN_PX : FLICK_MIN_PX) &&
+					Math.abs(dx) / dt >= (strict ? CALENDAR_BACK_MIN_SPEED : FLICK_MIN_SPEED) &&
 					Math.abs(cy - s.y) <= Math.abs(dx) * 0.6
 				);
 			});
@@ -214,7 +233,7 @@ export function DragMenu({
 			navigator.vibrate?.(8);
 			samples = [];
 			cooldownUntil = now + FLICK_COOLDOWN_MS;
-			armedFrom = cy;
+			armedFrom = { x: cx, y: cy };
 			return true;
 		};
 		const move = (cx: number, cy: number, touch: boolean) => {
@@ -222,7 +241,10 @@ export function DragMenu({
 			else if (Math.hypot(cx - origin.x, cy - origin.y) > 6) moved = true;
 			if (touch && flick(cx, cy, performance.now())) return;
 			if (armedFrom != null) {
-				if (Math.abs(cy - armedFrom) < ARM_PX) return;
+				const dist = releaseAt(cx, cy)
+					? Math.hypot(cx - armedFrom.x, cy - armedFrom.y)
+					: Math.abs(cy - armedFrom.y);
+				if (dist < ARM_PX) return;
 				armedFrom = null;
 			}
 			setFocus(hitAt(cx, cy));
@@ -231,6 +253,7 @@ export function DragMenu({
 		const end = (cx: number, cy: number, keepTouchEnd: boolean) => {
 			if (finished) return;
 			finished = true;
+			dragging.current = false;
 			detach(keepTouchEnd);
 			markHot(null);
 			const live = moved && armedFrom == null;
@@ -251,16 +274,21 @@ export function DragMenu({
 		const onPointerCancel = (e: PointerEvent) => {
 			if (e.pointerType === "mouse") end(e.clientX, e.clientY, false);
 		};
+		const seen = new WeakSet<Event>();
 		const onTouchMove = (e: TouchEvent) => {
+			if (seen.has(e)) return;
+			seen.add(e);
 			const t = e.touches[0];
 			if (!t) return;
 			if (e.cancelable) e.preventDefault();
 			move(t.clientX, t.clientY, true);
 		};
 		const onTouchEnd = (e: TouchEvent) => {
+			if (seen.has(e)) return;
+			seen.add(e);
 			const t = e.changedTouches[0];
 			if (!t) return;
-			if (e.cancelable) e.preventDefault();
+			if (e.cancelable && (moved || !resumed)) e.preventDefault();
 			end(t.clientX, t.clientY, false);
 			detach(false);
 		};
@@ -269,9 +297,12 @@ export function DragMenu({
 			document.removeEventListener("pointerup", onPointerUp, true);
 			document.removeEventListener("pointercancel", onPointerCancel, true);
 			document.removeEventListener("touchmove", onTouchMove, true);
+			target?.removeEventListener("touchmove", onTouchMove);
 			if (keepTouchEnd) return;
 			document.removeEventListener("touchend", onTouchEnd, true);
 			document.removeEventListener("touchcancel", onTouchEnd, true);
+			target?.removeEventListener("touchend", onTouchEnd);
+			target?.removeEventListener("touchcancel", onTouchEnd);
 		};
 		document.addEventListener("pointermove", onPointerMove, true);
 		document.addEventListener("pointerup", onPointerUp, true);
@@ -279,8 +310,54 @@ export function DragMenu({
 		document.addEventListener("touchmove", onTouchMove, { capture: true, passive: false });
 		document.addEventListener("touchend", onTouchEnd, { capture: true, passive: false });
 		document.addEventListener("touchcancel", onTouchEnd, { capture: true, passive: false });
+		const target = resumed ? pressed.current : null;
+		target?.addEventListener("touchmove", onTouchMove, { passive: false });
+		target?.addEventListener("touchend", onTouchEnd, { passive: false });
+		target?.addEventListener("touchcancel", onTouchEnd, { passive: false });
 		return () => detach(false);
-	}, [dragMode]);
+	}, [drag]);
+
+	useEffect(() => {
+		const el = root.current;
+		if (!el) return;
+		let timer: number | null = null;
+		let start: { x: number; y: number } | null = null;
+		const cancel = () => {
+			if (timer != null) window.clearTimeout(timer);
+			timer = null;
+			start = null;
+		};
+		const down = (e: TouchEvent) => {
+			cancel();
+			const t = e.touches[0];
+			if (dragging.current || e.touches.length !== 1 || !t) return;
+			if (e.target instanceof HTMLElement && e.target.closest("input, textarea, button.ccb-pop-nav")) return;
+			start = { x: t.clientX, y: t.clientY };
+			pressed.current = e.target;
+			timer = window.setTimeout(() => {
+				timer = null;
+				if (!start || dragging.current) return;
+				navigator.vibrate?.(8);
+				setDrag((d) => Math.max(2, d + 1));
+			}, RESUME_HOLD_MS);
+		};
+		const moveCheck = (e: TouchEvent) => {
+			const t = e.touches[0];
+			if (!start || !t) return;
+			if (Math.hypot(t.clientX - start.x, t.clientY - start.y) > RESUME_SLOP_PX) cancel();
+		};
+		el.addEventListener("touchstart", down, { passive: true });
+		el.addEventListener("touchmove", moveCheck, { passive: true });
+		el.addEventListener("touchend", cancel);
+		el.addEventListener("touchcancel", cancel);
+		return () => {
+			cancel();
+			el.removeEventListener("touchstart", down);
+			el.removeEventListener("touchmove", moveCheck);
+			el.removeEventListener("touchend", cancel);
+			el.removeEventListener("touchcancel", cancel);
+		};
+	}, []);
 
 	useEffect(() => {
 		const key = (e: KeyboardEvent) => {

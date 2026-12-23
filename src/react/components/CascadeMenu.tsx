@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import { createPortal } from "react-dom";
 import { Icon } from "./Props";
 import type { DragMenuEntry, DragMenuItem } from "./DragMenu";
+import { swallowGesture } from "./outsideGesture";
 
 const SUBMENU_DELAY_MS = 300;
 
@@ -185,11 +186,17 @@ export function CascadeMenu({
 
 	useEffect(() => {
 		const down = (e: Event) => {
-			if (!(e.target instanceof Node) || !root.current?.contains(e.target)) onClose();
+			if (e.target instanceof Node && root.current?.contains(e.target)) return;
+			swallowGesture();
+			e.stopPropagation();
+			e.stopImmediatePropagation();
+			if (e.cancelable) e.preventDefault();
+			onClose();
 		};
 		const id = window.setTimeout(() => {
+			document.addEventListener("pointerdown", down, true);
 			document.addEventListener("mousedown", down, true);
-			document.addEventListener("touchstart", down, true);
+			document.addEventListener("touchstart", down, { capture: true, passive: false });
 		}, 0);
 		const scroll = (e: Event) => {
 			if (e.target instanceof Node && root.current?.contains(e.target)) return;
@@ -200,6 +207,7 @@ export function CascadeMenu({
 		window.addEventListener("scroll", scroll, true);
 		return () => {
 			window.clearTimeout(id);
+			document.removeEventListener("pointerdown", down, true);
 			document.removeEventListener("mousedown", down, true);
 			document.removeEventListener("touchstart", down, true);
 			window.removeEventListener("blur", onClose);
