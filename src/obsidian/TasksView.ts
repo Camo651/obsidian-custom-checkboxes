@@ -8,6 +8,8 @@ import {
 } from "../react/components/TaskLists";
 import type { ListQuery } from "../lists/listQuery";
 
+const QUERY_VERSION = 2;
+
 export const TASKS_VIEW_TYPE = "ccb-tasks";
 
 export class TasksView extends ItemView {
@@ -34,12 +36,13 @@ export class TasksView extends ItemView {
 	}
 
 	getState(): Record<string, unknown> {
-		return { ...super.getState(), query: this.query };
+		return { ...super.getState(), query: this.query, queryVersion: QUERY_VERSION };
 	}
 
 	async setState(state: unknown, result: ViewStateResult): Promise<void> {
-		const q = (state as { query?: ListQuery } | null)?.query;
-		if (q && Array.isArray(q.filters)) {
+		const saved = state as { query?: ListQuery; queryVersion?: number } | null;
+		const q = saved?.query;
+		if (q && Array.isArray(q.filters) && saved?.queryVersion === QUERY_VERSION) {
 			this.query = { ...DEFAULT_TASKS_QUERY, ...q };
 			this.render();
 		}
