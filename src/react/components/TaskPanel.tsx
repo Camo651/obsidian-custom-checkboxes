@@ -19,6 +19,8 @@ import { useCheckboxInteractions } from "../hooks/useCheckboxInteractions";
 import { CheckboxIcon } from "./CheckboxIcon";
 import { DatePicker, formatDay, isPast } from "./DatePicker";
 import { EstimatePicker } from "./EstimatePicker";
+import { FocusPicker } from "./FocusPicker";
+import { readFocus } from "../../tasks/focus";
 import { readEstimate } from "../../tasks/estimate";
 import { plainTitle } from "../../tasks/taskLine";
 import {
@@ -57,6 +59,7 @@ const KNOWN_KEYS = new Set([
 	"completeBy",
 	"completeByReason",
 	"estimate",
+	"focus",
 	"project",
 	"projects",
 	"contexts",
@@ -636,6 +639,12 @@ export function TaskDetails({
 						value={readEstimate(fm.estimate)}
 						placeholder="No estimate"
 						onChange={(h) => void tasks.setField(id, "estimate", h)}
+					/>
+				</Prop>
+				<Prop label="Focus" icon="brain">
+					<FocusPicker
+						value={readFocus(fm.focus)}
+						onChange={(f) => void tasks.setField(id, "focus", f === "full" ? null : f)}
 					/>
 				</Prop>
 				<Prop label="Project" icon="folder-kanban">

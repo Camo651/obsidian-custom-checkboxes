@@ -4,6 +4,7 @@ import { useSettings } from "../hooks/useSettings";
 import { isoDay } from "../../lists/listQuery";
 import { GROUP_ORDER, taskTitle } from "../../lists/fields";
 import { readEstimate, formatEstimate } from "../../tasks/estimate";
+import { focusPercent, readFocus } from "../../tasks/focus";
 import { dateFromNoteName } from "../../tasks/taskLine";
 import { type Block, formatClock, parseClock, planDay, type PlanTask } from "../../timeline/plan";
 import { asString, StatusIcon, useTasksVersion } from "./TaskPanel";
@@ -66,6 +67,11 @@ function useFollowedDay(): [string, (d: string) => void] {
 	return [day, setDay];
 }
 
+function focusLevelOf(percent: number): string {
+	if (percent >= 100) return "full";
+	return percent <= 0 ? "background" : "partial";
+}
+
 function rank(char: string): number {
 	const c = char === "" ? " " : char;
 	const i = GROUP_ORDER.indexOf(c);
@@ -76,7 +82,7 @@ function blockStyle(b: Block, start: number): CSSProperties {
 	const top = (b.start - start) * PX_PER_HOUR;
 	const height = Math.max(14, (b.end - b.start) * PX_PER_HOUR - 2);
 	const style: CSSProperties = { top: top + 1, height };
-	if (b.kind === "event" && b.columns > 1) {
+	if (b.kind !== "free" && b.columns > 1) {
 		style.left = `calc(${(b.column / b.columns) * 100}% + 2px)`;
 		style.width = `calc(${100 / b.columns}% - 4px)`;
 		style.right = "auto";
@@ -119,10 +125,16 @@ export function DayTimeline() {
 			id: t.id,
 			title: taskTitle(tasks, t),
 			estimate: readEstimate(t.frontmatter.estimate),
+			focus: focusPercent(readFocus(t.frontmatter.focus), settings),
 		}));
 		return planDay({ tasks: list, events, dayStart, dayEnd, from });
-	}, [dayTasks, events, dayStart, dayEnd, from, tasks]);
+	}, [dayTasks, events, dayStart, dayEnd, from, tasks, settings]);
 
+	const background = plan.blocks.filter(
+		(b): b is Extract<Block, { kind: "task" }> => b.kind === "task" && b.task.focus <= 0,
+	);
+	const railIds = [...new Set(background.map((b) => b.task.id))];
+	const shown = plan.blocks.filter((b) => !(b.kind === "task" && b.task.focus <= 0));
 	const hours: number[] = [];
 	for (let h = Math.ceil(dayStart); h <= Math.floor(dayEnd); h++) hours.push(h);
 	const connected = calendar.connected();
@@ -184,8 +196,25 @@ export function DayTimeline() {
 						<span>{formatClock(h)}</span>
 					</div>
 				))}
-				<div className="ccb-timeline-lane">
-					{plan.blocks.map((b) => {
+				{railIds.length > 0 && (
+					<div className="ccb-timeline-rails">
+						{background.map((b) => (
+							<div
+								key={`rail-${b.task.id}-${b.part}`}
+								className="ccb-timeline-rail"
+								style={{
+									top: (b.start - dayStart) * PX_PER_HOUR + 1,
+									height: Math.max(6, (b.end - b.start) * PX_PER_HOUR - 2),
+									left: railIds.indexOf(b.task.id) * 6,
+								}}
+								title={`${b.task.title} · ${formatClock(b.start)} – ${formatClock(b.end)} · in the background`}
+								onClick={() => taskPanel.show(b.task.id)}
+							/>
+						))}
+					</div>
+				)}
+				<div className="ccb-timeline-lane" style={{ left: railIds.length * 6 + (railIds.length ? 2 : 0) }}>
+					{shown.map((b) => {
 						const style = blockStyle(b, dayStart);
 						const short = (b.end - b.start) * PX_PER_HOUR < 40;
 						const time = `${formatClock(b.start)} – ${formatClock(b.end)}`;
@@ -219,7 +248,8 @@ export function DayTimeline() {
 						return (
 							<div
 								key={`task-${b.task.id}-${b.part}`}
-								className={`ccb-timeline-block is-task${short ? " is-short" : ""}${b.assumed ? " is-assumed" : ""}`}
+								className={`ccb-timeline-block is-task is-focus-${focusLevelOf(b.task.focus)}${short ? " is-short" : ""}${b.assumed ? " is-assumed" : ""}${b.columns > 2 ? " is-narrow" : ""}`}
+								title={`${b.task.title} · ${time} · ${b.task.focus}% focus`}
 								style={style}
 								onClick={(e) => {
 									if ((e.target as Element).closest(".ccb-status-icon")) return;
@@ -252,6 +282,28 @@ export function DayTimeline() {
 					)}
 				</div>
 			</div>
+			{background.length > 0 && (
+				<div className="ccb-timeline-bg">
+					<div className="ccb-timeline-bg-head">In the background</div>
+					{railIds.map((tid) => {
+						const parts = background.filter((b) => b.task.id === tid);
+						const first = parts[0];
+						const last = parts[parts.length - 1];
+						return (
+							<div
+								key={tid}
+								className="ccb-timeline-overflow-row"
+								onClick={() => taskPanel.show(tid)}
+							>
+								<span>{first.task.title}</span>
+								<span className="ccb-task-muted">
+									{formatClock(first.start)} – {formatClock(last.end)}
+								</span>
+							</div>
+						);
+					})}
+				</div>
+			)}
 			{plan.overflow.length > 0 && (
 				<div className="ccb-timeline-overflow">
 					<div className="ccb-timeline-overflow-head">Doesn't fit this day</div>

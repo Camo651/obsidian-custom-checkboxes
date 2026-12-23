@@ -3,6 +3,7 @@ import type { TaskNoteService, TaskSnapshot } from "../tasks/TaskNoteService";
 import { isRecurring, parseSeries } from "../tasks/recurrence";
 import { plainTitle } from "../tasks/taskLine";
 import { formatEstimate, readEstimate } from "../tasks/estimate";
+import { focusLabel, readFocus } from "../tasks/focus";
 import type { FieldDef, FieldValue } from "./listQuery";
 
 export const GROUP_ORDER = "p/! ?>vs+x-";
@@ -128,6 +129,14 @@ export function taskFields(tasks: TaskNoteService): FieldDef<TaskSnapshot>[] {
 			aliases: ["time", "hours", "duration"],
 			get: (t) => readEstimate(t.frontmatter.estimate),
 			groupLabel: (v) => (typeof v === "number" ? formatEstimate(v) : "No estimate"),
+		},
+		{
+			key: "focus",
+			label: "Focus",
+			icon: "brain",
+			type: "text",
+			get: (t) => focusLabel(readFocus(t.frontmatter.focus)),
+			options: () => ["Full", "Partial", "Background"],
 		},
 		{
 			key: "created",

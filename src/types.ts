@@ -43,6 +43,8 @@ export interface CustomCheckboxesSettings {
 	homepageInNewTabs: boolean;
 	timelineDayStart: string;
 	timelineDayEnd: string;
+	focusPartial: number;
+	focusBackground: number;
 }
 
 /** The duration of a long press to open the menu. */
@@ -85,6 +87,8 @@ export const DEFAULT_SETTINGS: CustomCheckboxesSettings = {
 	homepageInNewTabs: true,
 	timelineDayStart: "09:00",
 	timelineDayEnd: "18:00",
+	focusPartial: 20,
+	focusBackground: 0,
 };
 
 /** Matches a task list line:  - [x] something */

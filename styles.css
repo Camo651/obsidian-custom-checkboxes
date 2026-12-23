@@ -2747,7 +2747,10 @@ body .modal-container.ccb-drawer.has-keyboard .modal.ccb-new-task-modal {
 
 .ccb-timeline-lane {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
 }
 
 .ccb-timeline-block {
@@ -2918,5 +2921,87 @@ body .modal-container.ccb-drawer.has-keyboard .modal.ccb-new-task-modal {
 .ccb-timeline-rel {
   font-size: var(--font-ui-smaller);
   font-weight: var(--font-normal);
+  color: var(--text-muted);
+}
+
+.ccb-focus-picker {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ccb-focus-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: auto;
+  padding: 3px 8px;
+  font-size: var(--font-ui-smaller);
+  box-shadow: none;
+  background: transparent;
+  border: 1px solid var(--background-modifier-border);
+  color: var(--text-muted);
+}
+
+.ccb-focus-option .svg-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.ccb-focus-option.is-selected {
+  background: var(--interactive-accent);
+  border-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.ccb-timeline-block.is-task.is-focus-partial {
+  background-color: rgba(var(--color-accent-rgb, 124, 108, 242), 0.09);
+}
+
+.ccb-timeline-block.is-task.is-focus-background {
+  background-color: transparent;
+  border-style: dotted;
+  opacity: 0.8;
+}
+
+.ccb-timeline-block.is-narrow {
+  padding-left: 4px;
+  padding-right: 4px;
+  gap: 3px;
+}
+
+.ccb-timeline-block.is-narrow .ccb-timeline-time,
+.ccb-timeline-block.is-narrow .ccb-timeline-part {
+  display: none;
+}
+
+.ccb-timeline-rails {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+}
+
+.ccb-timeline-rail {
+  position: absolute;
+  width: 4px;
+  border-radius: 2px;
+  background: rgba(var(--color-accent-rgb, 124, 108, 242), 0.55);
+  cursor: pointer;
+}
+
+.ccb-timeline-bg {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px dashed var(--background-modifier-border);
+  border-radius: 8px;
+}
+
+.ccb-timeline-bg-head {
+  font-weight: var(--font-semibold);
+  font-size: var(--font-ui-smaller);
   color: var(--text-muted);
 }

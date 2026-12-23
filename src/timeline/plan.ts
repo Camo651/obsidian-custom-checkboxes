@@ -1,7 +1,10 @@
+export type Focus = "full" | "partial" | "background";
+
 export interface PlanTask {
 	id: string;
 	title: string;
 	estimate: number | null;
+	focus: number;
 }
 
 export interface PlanEvent {
@@ -20,6 +23,8 @@ export interface TaskBlock {
 	part: number;
 	parts: number;
 	assumed: boolean;
+	column: number;
+	columns: number;
 }
 
 export interface EventBlock {
@@ -54,8 +59,35 @@ export interface Plan {
 }
 
 export const DEFAULT_ESTIMATE = 0.5;
-const EPS = 1 / 120;
-const MIN_PIECE = 0.25;
+export const FULL_FOCUS = 100;
+const SLOT = 1 / 12;
+const MIN_PIECE_SLOTS = 3;
+
+function assignColumns(blocks: (TaskBlock | EventBlock)[]): void {
+	const sorted = [...blocks].sort((a, b) => a.start - b.start || b.end - a.end);
+	let cluster: (TaskBlock | EventBlock)[] = [];
+	let clusterEnd = -Infinity;
+	const flush = () => {
+		const width = Math.max(1, ...cluster.map((b) => b.column + 1));
+		for (const b of cluster) b.columns = width;
+		cluster = [];
+	};
+	for (const b of sorted) {
+		if (b.start >= clusterEnd - 1e-6 && cluster.length) {
+			flush();
+			clusterEnd = -Infinity;
+		}
+		const used = new Set(
+			cluster.filter((o) => o.end > b.start + 1e-6).map((o) => o.column),
+		);
+		let col = 0;
+		while (used.has(col)) col++;
+		b.column = col;
+		cluster.push(b);
+		clusterEnd = Math.max(clusterEnd, b.end);
+	}
+	if (cluster.length) flush();
+}
 
 export function planDay({
 	tasks,
@@ -70,95 +102,84 @@ export function planDay({
 	dayEnd: number;
 	from: number;
 }): Plan {
-	const inDay = events
-		.filter((e) => e.end > dayStart && e.start < dayEnd && e.end > e.start)
-		.sort((a, b) => a.start - b.start || b.end - a.end);
-	const busyUntil = (t: number): number | null => {
-		let until: number | null = null;
-		for (const e of inDay) {
-			if (e.start <= t + EPS && e.end > t + EPS) until = Math.max(until ?? 0, e.end);
-		}
-		return until;
-	};
-	const nextStart = (t: number): number => {
-		for (const e of inDay) if (e.start > t + EPS) return e.start;
-		return dayEnd;
-	};
+	const slots = Math.max(0, Math.round((dayEnd - dayStart) / SLOT));
+	const at = (i: number) => dayStart + i * SLOT;
+	const load = new Array<number>(slots).fill(0);
 
-	const blocks: Block[] = [];
-	const overflow: Overflow[] = [];
-	let t = Math.max(dayStart, from);
-	for (const task of tasks) {
-		let left = task.estimate ?? DEFAULT_ESTIMATE;
-		const pieces: { start: number; end: number }[] = [];
-		while (left > EPS && t < dayEnd - EPS) {
-			const busy = busyUntil(t);
-			if (busy != null) {
-				t = busy;
-				continue;
-			}
-			const stop = Math.min(nextStart(t), dayEnd);
-			const take = Math.min(left, stop - t);
-			if (take < left - EPS && stop - t < MIN_PIECE) {
-				t = stop;
-				continue;
-			}
-			if (take <= EPS) {
-				t = stop;
-				continue;
-			}
-			pieces.push({ start: t, end: t + take });
-			t += take;
-			left -= take;
+	const eventBlocks: EventBlock[] = [];
+	for (const e of events) {
+		if (!(e.end > dayStart && e.start < dayEnd && e.end > e.start)) continue;
+		const start = Math.max(e.start, dayStart);
+		const end = Math.min(e.end, dayEnd);
+		for (let i = Math.floor((start - dayStart) / SLOT); i < Math.ceil((end - dayStart) / SLOT) && i < slots; i++) {
+			load[i] = FULL_FOCUS;
 		}
-		pieces.forEach((p, i) =>
-			blocks.push({
+		eventBlocks.push({ kind: "event", event: e, start, end, column: 0, columns: 1 });
+	}
+
+	const first = Math.min(slots, Math.max(0, Math.ceil((Math.max(from, dayStart) - dayStart) / SLOT - 1e-6)));
+	const taskBlocks: TaskBlock[] = [];
+	const overflow: Overflow[] = [];
+	let earliest = first;
+	for (const task of tasks) {
+		const need = Math.max(1, Math.round((task.estimate ?? DEFAULT_ESTIMATE) / SLOT));
+		const focus = Math.min(FULL_FOCUS, Math.max(0, task.focus));
+		const fits = (i: number) => load[i] + focus <= FULL_FOCUS + 1e-6;
+		const taken: number[] = [];
+		let i = earliest;
+		while (taken.length < need && i < slots) {
+			if (!fits(i)) {
+				i++;
+				continue;
+			}
+			let j = i;
+			while (j < slots && fits(j) && taken.length + (j - i) < need) j++;
+			const run = j - i;
+			const finishes = taken.length + run >= need;
+			if (run >= MIN_PIECE_SLOTS || finishes) {
+				for (let k = i; k < j; k++) taken.push(k);
+			}
+			i = j;
+		}
+		for (const k of taken) load[k] += focus;
+		const pieces: { start: number; end: number }[] = [];
+		for (const k of taken) {
+			const last = pieces[pieces.length - 1];
+			if (last && Math.abs(last.end - at(k)) < 1e-6) last.end = at(k + 1);
+			else pieces.push({ start: at(k), end: at(k + 1) });
+		}
+		pieces.forEach((p, n) =>
+			taskBlocks.push({
 				kind: "task",
 				task,
 				start: p.start,
 				end: p.end,
-				part: i + 1,
+				part: n + 1,
 				parts: pieces.length,
 				assumed: task.estimate == null,
+				column: 0,
+				columns: 1,
 			}),
 		);
-		if (left > EPS) overflow.push({ task, hoursLeft: left, started: pieces.length > 0 });
-	}
-
-	const placed: EventBlock[] = [];
-	for (const e of inDay) {
-		const start = Math.max(e.start, dayStart);
-		const end = Math.min(e.end, dayEnd);
-		const clash = placed.filter((p) => p.start < end && start < p.end);
-		const used = new Set(clash.map((p) => p.column));
-		let column = 0;
-		while (used.has(column)) column++;
-		const block: EventBlock = { kind: "event", event: e, start, end, column, columns: 1 };
-		placed.push(block);
-		for (const p of clash) {
-			p.columns = Math.max(p.columns, column + 1, clash.length + 1);
-			block.columns = Math.max(block.columns, p.columns);
+		if (taken.length < need) {
+			overflow.push({ task, hoursLeft: (need - taken.length) * SLOT, started: taken.length > 0 });
 		}
+		if (taken.length) earliest = Math.max(earliest, taken[0]);
 	}
-	blocks.push(...placed);
 
-	const firstFree = Math.max(dayStart, from);
-	const taken = blocks
-		.map((b) => [Math.max(b.start, firstFree), b.end] as const)
-		.filter(([s, e]) => e > s)
-		.sort((a, b) => a[0] - b[0]);
-	let cursor = firstFree;
+	assignColumns([...eventBlocks, ...taskBlocks.filter((b) => b.task.focus > 0)]);
+
+	const blocks: Block[] = [...eventBlocks, ...taskBlocks];
 	let freeHours = 0;
-	for (const [s, e] of taken) {
-		if (s - cursor > EPS) {
-			blocks.push({ kind: "free", start: cursor, end: s });
-			freeHours += s - cursor;
+	let runStart: number | null = null;
+	for (let i = first; i <= slots; i++) {
+		const free = i < slots && load[i] === 0;
+		if (free && runStart == null) runStart = i;
+		if (!free && runStart != null) {
+			blocks.push({ kind: "free", start: at(runStart), end: at(i) });
+			freeHours += (i - runStart) * SLOT;
+			runStart = null;
 		}
-		cursor = Math.max(cursor, e);
-	}
-	if (dayEnd - cursor > EPS) {
-		blocks.push({ kind: "free", start: cursor, end: dayEnd });
-		freeHours += dayEnd - cursor;
 	}
 
 	blocks.sort((a, b) => a.start - b.start);

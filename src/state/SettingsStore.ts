@@ -18,6 +18,11 @@ type Updater = (
 	prev: CustomCheckboxesSettings,
 ) => CustomCheckboxesSettings;
 
+function readPercent(value: unknown, fallback: number): number {
+	const n = typeof value === "number" ? value : Number(value);
+	return Number.isFinite(n) && n >= 0 && n <= 100 ? n : fallback;
+}
+
 /**
  * Observable settings store with debounced persistence. The React tree subscribes
  * via `useSyncExternalStore` so a single `setState` call propagates to every
@@ -110,6 +115,8 @@ export class SettingsStore {
 				readString(obj.timelineDayStart) || DEFAULT_SETTINGS.timelineDayStart,
 			timelineDayEnd:
 				readString(obj.timelineDayEnd) || DEFAULT_SETTINGS.timelineDayEnd,
+			focusPartial: readPercent(obj.focusPartial, DEFAULT_SETTINGS.focusPartial),
+			focusBackground: readPercent(obj.focusBackground, DEFAULT_SETTINGS.focusBackground),
 		};
 		return new SettingsStore(merged, persist, debounceMs);
 	}

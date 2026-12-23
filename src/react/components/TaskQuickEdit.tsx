@@ -7,6 +7,8 @@ import { plainTitle } from "../../tasks/taskLine";
 import { CheckboxIcon } from "./CheckboxIcon";
 import { DatePicker, isPast } from "./DatePicker";
 import { EstimatePicker } from "./EstimatePicker";
+import { FocusPicker } from "./FocusPicker";
+import { FOCUS_LEVELS, focusLabel, readFocus } from "../../tasks/focus";
 import { ESTIMATE_PRESETS, formatEstimate, readEstimate } from "../../tasks/estimate";
 import { isoDay } from "../../lists/listQuery";
 import type { DragMenuEntry } from "./DragMenu";
@@ -242,6 +244,14 @@ export function TaskQuickEdit({
 						onChange={(h) => void tasks.setField(id, "estimate", h)}
 					/>,
 				)}
+				{row(
+					"brain",
+					"Focus",
+					<FocusPicker
+						value={readFocus(fm.focus)}
+						onChange={(f) => void tasks.setField(id, "focus", f === "full" ? null : f)}
+					/>,
+				)}
 				<div className="ccb-quick-actions">
 					<span
 						className="ccb-quick-action"
@@ -440,6 +450,19 @@ export function taskMenuEntries({
 					? (["separator", { key: "estimate-clear", label: "Clear estimate", icon: "x", run: () => void tasks.setField(id, "estimate", null) }] as DragMenuEntry[])
 					: []),
 			],
+		},
+		{
+			key: "focus",
+			label: "Focus",
+			icon: "brain",
+			hint: focusLabel(readFocus(fm.focus)),
+			children: FOCUS_LEVELS.map((f) => ({
+				key: `focus-${f.level}`,
+				label: f.label,
+				icon: f.icon,
+				active: readFocus(fm.focus) === f.level,
+				run: () => void tasks.setField(id, "focus", f.level === "full" ? null : f.level),
+			})),
 		},
 		{
 			key: "project",

@@ -201,6 +201,36 @@ export function SettingsView() {
 			</SettingItem>
 
 			<SettingItem
+				name="Focus per task"
+				desc="How much of your focus a Partial and a Background task take, out of 100%. Full tasks and calendar events take all of it. The timeline only overlaps tasks while they add up to 100% or less."
+			>
+				<span className="ccb-timeline-hours">
+					<span>Partial</span>
+					<input
+						type="number"
+						min={0}
+						max={100}
+						value={settings.focusPartial}
+						onChange={(e) => {
+							const n = Number(e.target.value);
+							if (Number.isFinite(n) && n >= 0 && n <= 100) update((s) => ({ ...s, focusPartial: n }));
+						}}
+					/>
+					<span>Background</span>
+					<input
+						type="number"
+						min={0}
+						max={100}
+						value={settings.focusBackground}
+						onChange={(e) => {
+							const n = Number(e.target.value);
+							if (Number.isFinite(n) && n >= 0 && n <= 100) update((s) => ({ ...s, focusBackground: n }));
+						}}
+					/>
+				</span>
+			</SettingItem>
+
+			<SettingItem
 				name="Make every checkbox a task note"
 				desc="Turn every new checkbox into a task note when you move off its line. When off, checkboxes stay plain until you use the button at the end of the line, the Make this line a task note hotkey, or shift-click the checkbox."
 			>
