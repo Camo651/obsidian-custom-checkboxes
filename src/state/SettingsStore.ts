@@ -123,7 +123,7 @@ export class SettingsStore {
 			focusPartial: readPercent(obj.focusPartial, DEFAULT_SETTINGS.focusPartial),
 			focusBackground: readPercent(obj.focusBackground, DEFAULT_SETTINGS.focusBackground),
 			timelineGraceMinutes: readMinutes(obj.timelineGraceMinutes, DEFAULT_SETTINGS.timelineGraceMinutes),
-			menuAlignOnBack: readBoolean(obj.menuAlignOnBack, DEFAULT_SETTINGS.menuAlignOnBack),
+			lineUpAfterFlickBack: readBoolean(obj.lineUpAfterFlickBack, DEFAULT_SETTINGS.lineUpAfterFlickBack),
 		};
 		return new SettingsStore(merged, persist, debounceMs);
 	}

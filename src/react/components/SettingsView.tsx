@@ -176,13 +176,13 @@ export function SettingsView() {
 			</SettingItem>
 
 			<SettingItem
-				name="Line up the field after flicking back"
-				desc="Touch only, experimental. When you flick back out of a task menu's submenu, the menu slides so the field you left is under your finger again, ready to flick back in."
+				name="Menu follows your finger"
+				desc="Touch only. When you flick into a field of the task menu, its title lands under your finger; when you flick back out, the field you left lands under your finger again, ready to flick back in."
 			>
 				<Toggle
-					checked={settings.menuAlignOnBack}
+					checked={settings.lineUpAfterFlickBack}
 					onChange={(v) =>
-						update((s) => ({ ...s, menuAlignOnBack: v }))
+						update((s) => ({ ...s, lineUpAfterFlickBack: v }))
 					}
 				/>
 			</SettingItem>

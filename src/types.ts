@@ -46,7 +46,7 @@ export interface CustomCheckboxesSettings {
 	focusPartial: number;
 	focusBackground: number;
 	timelineGraceMinutes: number;
-	menuAlignOnBack: boolean;
+	lineUpAfterFlickBack: boolean;
 }
 
 /** The duration of a long press to open the menu. */
@@ -92,7 +92,7 @@ export const DEFAULT_SETTINGS: CustomCheckboxesSettings = {
 	focusPartial: 20,
 	focusBackground: 0,
 	timelineGraceMinutes: 30,
-	menuAlignOnBack: false,
+	lineUpAfterFlickBack: true,
 };
 
 /** Matches a task list line:  - [x] something */

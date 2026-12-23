@@ -17,10 +17,13 @@ const CALENDAR_BACK_MIN_SPEED = 1.5;
 const RESUME_HOLD_MS = 200;
 const RESUME_SLOP_PX = 8;
 const ALIGN_SLIDE_MS = 140;
-const REBOUND_MIN_MS = 120;
-const REBOUND_MAX_MS = 600;
-const REST_SPEED = 0.15;
-const REST_GAP_MS = 60;
+const REBOUND_MIN_MS = 250;
+const REBOUND_MAX_MS = 900;
+const REST_SPEED = 0.1;
+const REST_GAP_MS = 100;
+const OPPOSITE_WINDOW_MS = 1000;
+const OPPOSITE_MIN_PX = 45;
+const FLICK_FOLLOW_MS = 150;
 
 function dayLabel(iso: string | undefined): string {
 	if (!iso) return "";
@@ -96,9 +99,9 @@ export function DragMenu({
 	const align = useRef<{ idx: number; y: number } | null>(null);
 	const [sliding, setSliding] = useState(false);
 	const [readout, setReadout] = useState("");
-	const { menuAlignOnBack } = useSettings();
-	const alignOn = useRef(menuAlignOnBack);
-	alignOn.current = menuAlignOnBack;
+	const { lineUpAfterFlickBack } = useSettings();
+	const alignOn = useRef(lineUpAfterFlickBack);
+	alignOn.current = lineUpAfterFlickBack;
 
 	const node = nodeAt(entries, path);
 	const list = node.list;
@@ -219,6 +222,7 @@ export function DragMenu({
 		let samples: { t: number; x: number; y: number; hit: number | null; cal: boolean }[] = [];
 		let cooldownUntil = 0;
 		let rebound: { dir: number; at: number } | null = null;
+		let lastFlick: { dir: number; at: number } | null = null;
 		let armedFrom: { x: number; y: number } | null = null;
 		let sticky: { idx: number; y: number } | null = null;
 		const rowHalf = () =>
@@ -272,8 +276,11 @@ export function DragMenu({
 				const dt = Math.max(1, now - s.t);
 				const strict = onCalendar && dx < 0;
 				if (against != null && Math.sign(dx) === against) return false;
+				const opposite =
+					lastFlick != null && Math.sign(dx) !== lastFlick.dir && now - lastFlick.at < OPPOSITE_WINDOW_MS;
+				const minPx = strict ? CALENDAR_BACK_MIN_PX : opposite ? OPPOSITE_MIN_PX : FLICK_MIN_PX;
 				return (
-					Math.abs(dx) >= (strict ? CALENDAR_BACK_MIN_PX : FLICK_MIN_PX) &&
+					Math.abs(dx) >= minPx &&
 					Math.abs(dx) / dt >= (strict ? CALENDAR_BACK_MIN_SPEED : FLICK_MIN_SPEED) &&
 					Math.abs(cy - s.y) <= Math.abs(dx) * 0.6
 				);
@@ -285,6 +292,7 @@ export function DragMenu({
 				const i = sticky ? sticky.idx : first.hit;
 				if (i == null || i === BACK || !opens(list[i])) return false;
 				sticky = null;
+				if (alignOn.current) align.current = { idx: BACK, y: cy };
 				drill(i);
 			} else {
 				if (!p.length) return false;
@@ -298,6 +306,7 @@ export function DragMenu({
 			}
 			bump();
 			rebound = { dir: dx > 0 ? -1 : 1, at: now };
+			lastFlick = { dir: dx > 0 ? 1 : -1, at: now };
 			samples = [];
 			cooldownUntil = now + FLICK_COOLDOWN_MS;
 			armedFrom = { x: cx, y: cy };
@@ -307,6 +316,10 @@ export function DragMenu({
 			if (!origin) origin = { x: cx, y: cy };
 			else if (Math.hypot(cx - origin.x, cy - origin.y) > 6) moved = true;
 			if (touch && flick(cx, cy, performance.now())) return;
+			if (armedFrom != null && lastFlick && performance.now() - lastFlick.at < FLICK_FOLLOW_MS) {
+				armedFrom = { x: cx, y: cy };
+				return;
+			}
 			if (armedFrom != null) {
 				const dist = releaseAt(cx, cy)
 					? Math.hypot(cx - armedFrom.x, cy - armedFrom.y)
