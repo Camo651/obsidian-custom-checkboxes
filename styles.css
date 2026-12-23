@@ -1631,3 +1631,236 @@ body.ccb-shift .cm-line.ccb-plain-task .ccb-checkbox:hover {
   width: 14px;
   height: 14px;
 }
+
+.ccb-list-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.ccb-list-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ccb-list-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 180px;
+  min-width: 140px;
+  padding: 0 8px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  color: var(--text-faint);
+}
+
+.ccb-list-search input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  height: 28px;
+  font-size: var(--font-ui-small);
+}
+
+.ccb-list-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  font-size: var(--font-ui-small);
+}
+
+.ccb-list-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-muted);
+}
+
+.ccb-list-control select,
+.ccb-list-filter select {
+  height: 28px;
+  font-size: var(--font-ui-small);
+}
+
+.ccb-list-toolbar .svg-icon,
+.ccb-list-task .svg-icon,
+.ccb-list-group-head .svg-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.ccb-list-count {
+  margin-left: auto;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-faint);
+}
+
+.ccb-list-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ccb-list-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.ccb-list-filter input {
+  flex: 1 1 140px;
+  height: 28px;
+  font-size: var(--font-ui-small);
+}
+
+.ccb-list-group + .ccb-list-group {
+  margin-top: 6px;
+}
+
+.ccb-list-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px;
+  cursor: pointer;
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.ccb-list-group-head.is-collapsed .ccb-project-chevron {
+  transform: rotate(-90deg);
+}
+
+.ccb-list-group-count {
+  font-weight: normal;
+  color: var(--text-faint);
+}
+
+.ccb-list-task {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 6px;
+  min-height: 28px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: var(--font-ui-small);
+}
+
+.ccb-list.is-compact .ccb-list-task {
+  min-height: 24px;
+  padding: 1px 6px;
+}
+
+.ccb-list-task:hover {
+  background: var(--background-modifier-hover);
+}
+
+.ccb-list-task.is-closed .ccb-list-task-title {
+  color: var(--text-faint);
+  text-decoration: line-through;
+}
+
+.ccb-list-task {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.ccb-list-task-title {
+  flex: 1 1 14em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ccb-list-task-metas {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px 10px;
+  margin-left: auto;
+}
+
+.ccb-list-task-project,
+.ccb-list-task-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.ccb-list-task-project:hover {
+  color: var(--text-normal);
+}
+
+.ccb-list-task-meta.is-warn {
+  color: var(--text-error);
+}
+
+.ccb-list-more {
+  padding: 4px 8px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-accent);
+  cursor: pointer;
+}
+
+.ccb-list-tree-row {
+  display: flex;
+  align-items: center;
+}
+
+.ccb-list-tree-row > .ccb-tree-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.ccb-list-project.is-context {
+  opacity: 0.55;
+}
+
+.ccb-list-empty {
+  padding: 8px 4px;
+}
+
+.ccb-query-block {
+  margin: 4px 0;
+}
+
+.ccb-query-title {
+  font-weight: var(--font-semibold);
+  margin-bottom: 4px;
+}
+
+.ccb-query-error {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-error);
+}
+
+.ccb-query-block .ccb-list-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-faint);
+}
+
+.is-mobile .workspace-leaf-content .view-content.ccb-projects-view {
+  padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px));
+}
+
+.is-mobile .ccb-projects-dashboard::after {
+  content: "";
+  display: block;
+  height: calc(40px + env(safe-area-inset-bottom, 0px));
+}

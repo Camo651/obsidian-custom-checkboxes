@@ -1,13 +1,18 @@
 import { createElement } from "react";
-import { ItemView, type WorkspaceLeaf } from "obsidian";
+import { ItemView, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import type { AppServices } from "../react/contexts";
 import { mountReact, type MountedRoot } from "../react/mountReact";
-import { ProjectsDashboard } from "../react/components/ProjectsDashboard";
+import {
+	DEFAULT_PROJECTS_QUERY,
+	ProjectsListDashboard,
+} from "../react/components/TaskLists";
+import type { ListQuery } from "../lists/listQuery";
 
 export const PROJECTS_VIEW_TYPE = "ccb-projects";
 
 export class ProjectsView extends ItemView {
 	private root: MountedRoot | null = null;
+	private query: ListQuery = DEFAULT_PROJECTS_QUERY;
 
 	constructor(
 		leaf: WorkspaceLeaf,
@@ -28,19 +33,43 @@ export class ProjectsView extends ItemView {
 		return "folder-kanban";
 	}
 
-	async onOpen(): Promise<void> {
+	getState(): Record<string, unknown> {
+		return { ...super.getState(), query: this.query };
+	}
+
+	async setState(state: unknown, result: ViewStateResult): Promise<void> {
+		const q = (state as { query?: ListQuery } | null)?.query;
+		if (q && Array.isArray(q.filters)) {
+			this.query = { ...DEFAULT_PROJECTS_QUERY, ...q };
+			this.render();
+		}
+		await super.setState(state, result);
+	}
+
+	private render(): void {
+		this.root?.unmount();
 		this.contentEl.empty();
 		this.contentEl.addClass("ccb-projects-view");
 		this.root = mountReact(
 			this.contentEl,
 			this.services,
-			createElement(ProjectsDashboard, {
+			createElement(ProjectsListDashboard, {
+				key: JSON.stringify(this.query),
+				initial: this.query,
+				onQueryChange: (q) => {
+					this.query = q;
+					this.app.workspace.requestSaveLayout();
+				},
 				onOpen: (file, newTab) => {
 					const leaf = newTab ? this.app.workspace.getLeaf("tab") : this.leaf;
 					void leaf.openFile(file);
 				},
 			}),
 		);
+	}
+
+	async onOpen(): Promise<void> {
+		this.render();
 	}
 
 	async onClose(): Promise<void> {

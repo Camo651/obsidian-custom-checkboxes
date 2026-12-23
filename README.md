@@ -48,6 +48,22 @@ Every checkbox task can have its own note, in the style of TaskNotes, while the 
 - **Sorted by status** — when a task's status changes, the run of tasks around it re-sorts: done, cancelled, in PR, in progress, important, open, unsure, reschedule, deprioritized, someday, suggested. Subtasks move with their parent and sort among themselves. A blank line ends a run, so anything below one stays where you put it. The order is a setting.
 - **Projects** — notes in `Projects/` (or with `type: project`) are projects with `status`, `icon`, `parent` and `completeBy`. A project note opens as a project page: its icon and title, then an Overview tab (properties above the note's text) and a Tasks tab (every task in the project, grouped by status). Click the icon to pick an emoji. Tasks written inside a project note belong to it.
 - **New task window** — "New task" on a project's Tasks tab (and "New subtask" on a task's Subtasks tab, or the "New task" command) opens a Linear-style window: a big title, a body written in Obsidian's own live-preview editor, and chips for status, project (filled in), parent task, scheduled, can't start before and complete by. Cmd/Ctrl+Enter creates it; "Create more" keeps the window open for the next one. A new task only lands on a daily note when you give it a scheduled date.
+- **Tasks dashboard** — the ribbon's checklist icon (or "Open tasks dashboard") shows every task in the vault, grouped by project with a "No project" group, in compact rows. Search, add filters (any field with is / is not / contains, or on / before / after for dates, or is empty), sort and change the grouping from the toolbar; the view remembers its settings. The projects dashboard uses the same toolbar, with an extra "Hierarchy" grouping (the default) that shows the project tree; matches keep their parents visible, dimmed.
+- **Task list blocks** — a ` ```tasks ` code block shows a live task list in any note, set by plain text lines:
+
+  ```
+  scheduled on note date
+  state is open
+  project is Workshop, Sawmill
+  complete by before today + 7d
+  sort by status, scheduled desc
+  group by project
+  search plywood
+  limit 20
+  toolbar: show
+  ```
+
+  Fields: title, status, state (open/closed), project, scheduled, can't start before (start), complete by (due), created, completed, parent task, blocked, repeats, context, file. Dates take `today`, `tomorrow`, `yesterday`, `note date` (the daily note's own day), `today + 3d` or `2026-12-31`. Tasks already linked as lines in the same note are left out of the block, so nothing shows twice (`show: linked` turns that off). The block has a "New task" button when it's empty, prefilled with the note's day and project; `toolbar: show` adds the full toolbar for on-the-fly changes. A ` ```projects ` block does the same for projects. New tasks created with a scheduled day don't add a line to a daily note whose Todo uses a `tasks` block.
 - **Subtasks** — a task can have one parent task (`parent: "[[Task]]"`). Set it with "Parent task" in the sidebar, or add subtasks from the parent's page. Opening a task note shows a task page: status and title, then an Overview tab (its properties above the note's text) and a Subtasks tab (its subtasks grouped by status, with a "New subtask" button; new subtasks take the parent's project).
 - **Projects dashboard** — "Open projects dashboard" (also in the ribbon) shows every project as a tree under its parent, each with status, progress (closed of total tasks, counting subprojects), tasks in progress, late tasks and the next deadline, and a "New project" button. Every project shows, sorted by status with active ones first. Clicking a project opens it in the same tab, so the back arrow returns to the dashboard (Cmd/Ctrl-click opens a new tab). A project page's Subprojects tab shows the same tree for just that project, with a "New subproject" button.
 - **Converting** — "Convert this note to a task" and "Convert this note to a project" turn the open note into the other kind and move it to the tasks or projects folder. A project's tasks become the new task's subtasks, and a task's subtasks become the new project's tasks. Status carries over (done stays done, dropped stays cancelled).

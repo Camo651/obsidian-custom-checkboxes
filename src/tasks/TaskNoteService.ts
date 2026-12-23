@@ -1353,7 +1353,9 @@ export class TaskNoteService {
 		if (opts.scheduled) {
 			const day = await this.dailyNote(opts.scheduled);
 			await this.editLines(day, (ls) =>
-				this.insertIntoTodo(ls, [`- [[${this.linkTarget(file)}]]`]),
+				ls.some((l) => /^\s*(```|~~~)tasks\b/.test(l))
+					? null
+					: this.insertIntoTodo(ls, [`- [[${this.linkTarget(file)}]]`]),
 			);
 		}
 		return id;

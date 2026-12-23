@@ -28,6 +28,72 @@ function byStatus(tasks: ReturnType<typeof useTaskNotes>, files: TFile[]): TFile
 		);
 }
 
+export function ProjectRowBody({
+	file,
+	open: openFile,
+}: {
+	file: TFile;
+	open: OpenProject;
+}) {
+	const tasks = useTaskNotes();
+	const status = asString(tasks.projectFields(file).status) || "active";
+	const stats = tasks.projectStats(file);
+	const pct = stats.total ? Math.round((stats.closed / stats.total) * 100) : 0;
+	const label = status[0].toUpperCase() + status.slice(1);
+	return (
+		<>
+				<span
+				className="ccb-tree-name"
+				onClick={(ev) => openFile(file, ev.metaKey || ev.ctrlKey)}
+			>
+				<ProjectIcon file={file} />
+				<span className="ccb-tree-label">{file.basename}</span>
+			</span>
+			<span className="ccb-tree-stats">
+			<span className={`ccb-project-status is-${status} ccb-tree-status`}>
+				<span className="ccb-project-status-dot" />
+				{label}
+			</span>
+			<span
+				className="ccb-tree-progress"
+				title={
+					stats.projects
+						? `Includes ${stats.projects} subproject${stats.projects === 1 ? "" : "s"}`
+						: undefined
+				}
+			>
+				<span className="ccb-project-progress-bar">
+					<span style={{ width: `${pct}%` }} />
+				</span>
+				<span className="ccb-task-muted">
+					{stats.total ? `${stats.closed}/${stats.total}` : "No tasks"}
+				</span>
+			</span>
+			<span className="ccb-tree-meta">
+				{stats.inProgress > 0 && (
+					<span className="ccb-project-meta" title="In progress">
+						<Icon name="loader" />
+						{stats.inProgress}
+					</span>
+				)}
+				{stats.overdue > 0 && (
+					<span className="ccb-project-meta is-warn" title="Overdue tasks">
+						<Icon name="flag" />
+						{stats.overdue} late
+					</span>
+				)}
+				{stats.nextDeadline && (
+					<span className="ccb-project-meta" title="Next task deadline">
+						<Icon name="flag" />
+						{formatDay(stats.nextDeadline)}
+					</span>
+				)}
+			</span>
+			</span>
+		</>
+	);
+}
+
 function ProjectRow({
 	file,
 	depth,
@@ -46,10 +112,7 @@ function ProjectRow({
 		tasks,
 		tasks.subprojects(file).filter((c) => !trail.has(c.path)),
 	);
-	const stats = tasks.projectStats(file);
-	const pct = stats.total ? Math.round((stats.closed / stats.total) * 100) : 0;
 	const nextTrail = new Set(trail).add(file.path);
-	const label = status[0].toUpperCase() + status.slice(1);
 	return (
 		<>
 			<div
@@ -66,54 +129,7 @@ function ProjectRow({
 				>
 					{children.length > 0 && <Icon name="chevron-down" />}
 				</span>
-				<span
-					className="ccb-tree-name"
-					onClick={(ev) => openFile(file, ev.metaKey || ev.ctrlKey)}
-				>
-					<ProjectIcon file={file} />
-					<span className="ccb-tree-label">{file.basename}</span>
-				</span>
-				<span className="ccb-tree-stats">
-				<span className={`ccb-project-status is-${status} ccb-tree-status`}>
-					<span className="ccb-project-status-dot" />
-					{label}
-				</span>
-				<span
-					className="ccb-tree-progress"
-					title={
-						stats.projects
-							? `Includes ${stats.projects} subproject${stats.projects === 1 ? "" : "s"}`
-							: undefined
-					}
-				>
-					<span className="ccb-project-progress-bar">
-						<span style={{ width: `${pct}%` }} />
-					</span>
-					<span className="ccb-task-muted">
-						{stats.total ? `${stats.closed}/${stats.total}` : "No tasks"}
-					</span>
-				</span>
-				<span className="ccb-tree-meta">
-					{stats.inProgress > 0 && (
-						<span className="ccb-project-meta" title="In progress">
-							<Icon name="loader" />
-							{stats.inProgress}
-						</span>
-					)}
-					{stats.overdue > 0 && (
-						<span className="ccb-project-meta is-warn" title="Overdue tasks">
-							<Icon name="flag" />
-							{stats.overdue} late
-						</span>
-					)}
-					{stats.nextDeadline && (
-						<span className="ccb-project-meta" title="Next task deadline">
-							<Icon name="flag" />
-							{formatDay(stats.nextDeadline)}
-						</span>
-					)}
-				</span>
-				</span>
+				<ProjectRowBody file={file} open={openFile} />
 			</div>
 			{open &&
 				children.map((c) => (

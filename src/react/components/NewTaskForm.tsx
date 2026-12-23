@@ -15,6 +15,7 @@ import {
 export interface NewTaskDefaults {
 	project?: TFile | null;
 	parent?: TFile | null;
+	scheduled?: string | null;
 }
 
 function BodyEditor({
@@ -105,7 +106,7 @@ export function NewTaskForm({
 	const [char, setChar] = useState("");
 	const [project, setProject] = useState<TFile | null>(defaults.project ?? null);
 	const [parent, setParent] = useState<TFile | null>(defaults.parent ?? null);
-	const [scheduled, setScheduled] = useState<string | null>(null);
+	const [scheduled, setScheduled] = useState<string | null>(defaults.scheduled ?? null);
 	const [notBefore, setNotBefore] = useState<string | null>(null);
 	const [completeBy, setCompleteBy] = useState<string | null>(null);
 	const [more, setMore] = useState(false);

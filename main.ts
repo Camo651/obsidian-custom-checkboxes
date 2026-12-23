@@ -20,6 +20,8 @@ import { buildTaskEditorExtensions,
 	promoteCheckboxAt, } from "./src/obsidian/taskEditor";
 import { TASK_VIEW_TYPE, TaskSidebarView } from "./src/obsidian/TaskSidebarView";
 import { NewTaskModal } from "./src/obsidian/newTaskModal";
+import { TASKS_VIEW_TYPE, TasksView } from "./src/obsidian/TasksView";
+import { registerQueryBlocks } from "./src/obsidian/queryBlock";
 import { TaskNoteService } from "./src/tasks/TaskNoteService";
 import { TaskPanelController } from "./src/tasks/TaskPanelController";
 import { childrenText, parseTaskLine } from "./src/tasks/taskLine";
@@ -147,6 +149,14 @@ export default class CustomCheckboxesPlugin extends Plugin {
 		this.addRibbonIcon("folder-kanban", "Open projects dashboard", () =>
 			void this.openProjectsView(),
 		);
+		this.registerView(
+			TASKS_VIEW_TYPE,
+			(leaf) => new TasksView(leaf, this.services!),
+		);
+		this.addRibbonIcon("list-checks", "Open tasks dashboard", () =>
+			void this.openTasksView(),
+		);
+		registerQueryBlocks(this, this.services!);
 		taskPanel.setHost({
 			open: () => void this.revealTaskView(),
 			isOpen: () =>
@@ -324,6 +334,12 @@ export default class CustomCheckboxesPlugin extends Plugin {
 		});
 
 		this.addCommand({
+			id: "open-tasks-dashboard",
+			name: "Open tasks dashboard",
+			callback: () => void this.openTasksView(),
+		});
+
+		this.addCommand({
 			id: "open-projects-dashboard",
 			name: "Open projects dashboard",
 			callback: () => void this.openProjectsView(),
@@ -426,6 +442,13 @@ export default class CustomCheckboxesPlugin extends Plugin {
 				return true;
 			},
 		});
+	}
+
+	private async openTasksView(): Promise<void> {
+		const existing = this.app.workspace.getLeavesOfType(TASKS_VIEW_TYPE)[0];
+		const leaf = existing ?? this.app.workspace.getLeaf("tab");
+		if (!existing) await leaf.setViewState({ type: TASKS_VIEW_TYPE, active: true });
+		void this.app.workspace.revealLeaf(leaf);
 	}
 
 	private async openProjectsView(): Promise<void> {
