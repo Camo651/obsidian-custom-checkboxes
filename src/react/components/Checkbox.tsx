@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { type IconTarget } from "../../types";
-import { useCheckboxService, useMenuService } from "../contexts";
+import { useCheckboxService, useMenuService, useTaskNotes } from "../contexts";
 import { useSettings, useVariantMap } from "../hooks/useSettings";
 import { useCheckboxInteractions } from "../hooks/useCheckboxInteractions";
 import { useWithAnimation } from "../hooks/useWithAnimation";
@@ -24,6 +24,14 @@ export function Checkbox({ initialChar, target }: CheckboxProps) {
 	const menuService = useMenuService();
 
 	const variant = variantMap.get(char);
+	const tasks = useTaskNotes();
+
+	useEffect(() => {
+		if (target.kind !== "task") return;
+		const id = target.id;
+		const date = target.date;
+		return tasks.subscribe(() => setChar(tasks.charForId(id, date)));
+	}, [target, tasks]);
 
 	const persistKey = useMemo(() => {
 		if (target.kind !== "live") return undefined;

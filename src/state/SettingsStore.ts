@@ -9,6 +9,7 @@ import {
 	normalizeChar,
 	parseVariant,
 	readBoolean,
+	readString,
 } from "../utils";
 
 type Listener = () => void;
@@ -16,6 +17,16 @@ type Persist = (settings: CustomCheckboxesSettings) => Promise<void>;
 type Updater = (
 	prev: CustomCheckboxesSettings,
 ) => CustomCheckboxesSettings;
+
+function readMinutes(value: unknown, fallback: number): number {
+	const n = typeof value === "number" ? value : Number(value);
+	return Number.isFinite(n) && n >= 0 && n <= 24 * 60 ? Math.round(n) : fallback;
+}
+
+function readPercent(value: unknown, fallback: number): number {
+	const n = typeof value === "number" ? value : Number(value);
+	return Number.isFinite(n) && n >= 0 && n <= 100 ? n : fallback;
+}
 
 /**
  * Observable settings store with debounced persistence. The React tree subscribes
@@ -80,6 +91,39 @@ export class SettingsStore {
 				obj.enableBounceAnimation,
 				DEFAULT_SETTINGS.enableBounceAnimation,
 			),
+			enableTaskNotes: readBoolean(
+				obj.enableTaskNotes,
+				DEFAULT_SETTINGS.enableTaskNotes,
+			),
+			taskNotesFolder:
+				readString(obj.taskNotesFolder).trim() ||
+				DEFAULT_SETTINGS.taskNotesFolder,
+			autoCreateTaskNotes: readBoolean(
+				obj.autoCreateTaskNotes,
+				DEFAULT_SETTINGS.autoCreateTaskNotes,
+			),
+			projectsFolder:
+				readString(obj.projectsFolder).trim() ||
+				DEFAULT_SETTINGS.projectsFolder,
+			sortTasksByStatus: readBoolean(
+				obj.sortTasksByStatus,
+				DEFAULT_SETTINGS.sortTasksByStatus,
+			),
+			statusSortOrder:
+				readString(obj.statusSortOrder) ||
+				DEFAULT_SETTINGS.statusSortOrder,
+			homepageInNewTabs: readBoolean(
+				obj.homepageInNewTabs,
+				DEFAULT_SETTINGS.homepageInNewTabs,
+			),
+			timelineDayStart:
+				readString(obj.timelineDayStart) || DEFAULT_SETTINGS.timelineDayStart,
+			timelineDayEnd:
+				readString(obj.timelineDayEnd) || DEFAULT_SETTINGS.timelineDayEnd,
+			focusPartial: readPercent(obj.focusPartial, DEFAULT_SETTINGS.focusPartial),
+			focusBackground: readPercent(obj.focusBackground, DEFAULT_SETTINGS.focusBackground),
+			timelineGraceMinutes: readMinutes(obj.timelineGraceMinutes, DEFAULT_SETTINGS.timelineGraceMinutes),
+			lineUpAfterFlickBack: readBoolean(obj.lineUpAfterFlickBack, DEFAULT_SETTINGS.lineUpAfterFlickBack),
 		};
 		return new SettingsStore(merged, persist, debounceMs);
 	}

@@ -1,9 +1,9 @@
 {
   "id": "custom-checkboxes",
   "name": "Custom Checkboxes",
-  "version": "1.0.0",
+  "version": "1.23.1",
   "minAppVersion": "1.0.0",
-  "description": "Configure custom checkbox variants with custom SVG icons.",
+  "description": "Configure custom checkbox variants with custom SVG icons, and give each task its own note.",
   "author": "Camo651",
   "authorUrl": "https://github.com/Camo651",
   "isDesktopOnly": false
