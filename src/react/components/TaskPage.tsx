@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { Component, TFile } from "obsidian";
-import { useTaskNotes } from "../contexts";
+import { useServices } from "../contexts";
+import { NewTaskModal } from "../../obsidian/newTaskModal";
 import { useSettings } from "../hooks/useSettings";
 import {
 	asString,
@@ -20,7 +21,8 @@ export function TaskPage({
 	state: ProjectPageState;
 	component: Component;
 }) {
-	const tasks = useTaskNotes();
+	const services = useServices();
+	const tasks = services.tasks;
 	useSettings();
 	useTasksVersion();
 	useSyncExternalStore(state.subscribe, state.getVersion);
@@ -52,8 +54,16 @@ export function TaskPage({
 			) : (
 				<TasksTab
 					all={subtasks}
-					onAdd={(text) => void tasks.addSubtask(file, text)}
-					placeholder="New subtask (goes on today's note)"
+					onNew={() => {
+						const project = tasks.resolveProject(fm.project, file.path);
+						new NewTaskModal(
+							services.app,
+							services,
+							{ parent: file, project },
+							asString(fm.title) || file.basename,
+						).open();
+					}}
+					label="New subtask"
 					empty="No subtasks yet. Add one above, or set a parent from a task's sidebar."
 				/>
 			)}

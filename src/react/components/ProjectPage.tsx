@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { type Component, type TFile } from "obsidian";
-import { useApp, useTaskNotes, useTaskPanel } from "../contexts";
+import { useApp, useServices, useTaskNotes, useTaskPanel } from "../contexts";
+import { NewTaskModal } from "../../obsidian/newTaskModal";
 import { useSettings, useVariantMap } from "../hooks/useSettings";
 import { CheckboxIcon } from "./CheckboxIcon";
 import { DatePicker, formatDay, isPast } from "./DatePicker";
@@ -332,18 +333,17 @@ function TaskLine({ snap }: { snap: TaskSnapshot }) {
 
 export function TasksTab({
 	all,
-	onAdd,
-	placeholder,
+	onNew,
+	label,
 	empty,
 }: {
 	all: TaskSnapshot[];
-	onAdd: (text: string) => void;
-	placeholder: string;
+	onNew: () => void;
+	label: string;
 	empty: string;
 }) {
 	const tasks = useTaskNotes();
 	const variantMap = useVariantMap();
-	const [draft, setDraft] = useState("");
 	const [toggled, setToggled] = useState<Set<string>>(new Set());
 	const groups = new Map<string, TaskSnapshot[]>();
 	for (const t of all) {
@@ -370,26 +370,11 @@ export function TasksTab({
 			else next.add(c);
 			return next;
 		});
-	const add = () => {
-		const text = draft.trim();
-		if (!text) return;
-		setDraft("");
-		onAdd(text);
-	};
-
 	return (
 		<div className="ccb-project-tasks">
-			<div className="ccb-project-new">
+			<div className="ccb-project-new is-button" onClick={onNew}>
 				<Icon name="plus" />
-				<input
-					value={draft}
-					placeholder={placeholder}
-					enterKeyHint="done"
-					onChange={(e) => setDraft(e.target.value)}
-					onKeyDown={(e) => {
-						if (e.key === "Enter") add();
-					}}
-				/>
+				<span>{label}</span>
 			</div>
 			{ordered.length === 0 && (
 				<div className="ccb-task-empty ccb-project-empty">{empty}</div>
@@ -434,7 +419,8 @@ export function ProjectPage({
 	state: ProjectPageState;
 	component: Component;
 }) {
-	const tasks = useTaskNotes();
+	const services = useServices();
+	const { app, tasks } = services;
 	useSettings();
 	useTasksVersion();
 	useSyncExternalStore(state.subscribe, state.getVersion);
@@ -454,8 +440,10 @@ export function ProjectPage({
 			) : (
 				<TasksTab
 					all={all}
-					onAdd={(text) => void tasks.addTaskToProject(file, text)}
-					placeholder="New task (goes on today's note)"
+					onNew={() =>
+						new NewTaskModal(app, services, { project: file }, file.basename).open()
+					}
+					label="New task"
 					empty="No tasks in this project yet. Add one above, or set the project from a task's sidebar."
 				/>
 			)}

@@ -1469,3 +1469,165 @@ body.ccb-shift .cm-line.ccb-plain-task .ccb-checkbox:hover {
   margin-top: var(--size-4-2);
   border-top: 1px solid var(--background-modifier-border);
 }
+
+.ccb-project-new.is-button {
+  cursor: pointer;
+  height: 36px;
+  font-size: var(--font-ui-small);
+}
+
+.ccb-project-new.is-button:hover {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+
+.ccb-new-task-modal {
+  width: min(720px, 92vw);
+}
+
+.ccb-new-task-modal .modal-content {
+  padding-top: 0;
+}
+
+.ccb-new-task {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ccb-new-task-crumb {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-faint);
+}
+
+.ccb-new-task-title {
+  width: 100%;
+  resize: none;
+  overflow: hidden;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  font-size: 1.5em;
+  font-weight: var(--font-semibold);
+  line-height: 1.3;
+}
+
+.ccb-new-task-title:focus,
+.ccb-new-task-body-input:focus {
+  box-shadow: none;
+}
+
+.ccb-new-task-body {
+  min-height: 140px;
+  max-height: 50vh;
+  overflow-y: auto;
+  font-size: var(--font-text-size);
+}
+
+.ccb-new-task-body .cm-editor {
+  min-height: 140px;
+}
+
+.ccb-new-task-body .cm-scroller {
+  padding: 0;
+}
+
+.ccb-new-task-body .cm-content {
+  padding: 0;
+}
+
+.ccb-new-task-body-input {
+  width: 100%;
+  min-height: 140px;
+  resize: none;
+  overflow: hidden;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: var(--font-text-size);
+}
+
+.ccb-new-task-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+}
+
+.ccb-new-task-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 260px;
+  padding: 2px 8px;
+  min-height: 26px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  font-size: var(--font-ui-small);
+}
+
+.ccb-new-task-chip.is-clickable {
+  cursor: pointer;
+}
+
+.ccb-new-task-chip.is-clickable:hover {
+  background: var(--background-modifier-hover);
+}
+
+.ccb-new-task-chip .svg-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.ccb-new-task-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ccb-new-task-clear {
+  display: inline-flex;
+  color: var(--text-faint);
+}
+
+.ccb-new-task-fields .ccb-date-chip {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  min-height: 26px;
+}
+
+.ccb-new-task-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-top: 12px;
+  margin-top: 4px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.ccb-new-task-hint {
+  flex: 1;
+  font-size: var(--font-ui-smaller);
+}
+
+.ccb-new-task-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+
+.ccb-new-task-fields .ccb-date-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  font-size: var(--font-ui-small);
+}
+
+.ccb-new-task-fields .ccb-date-chip .svg-icon {
+  width: 14px;
+  height: 14px;
+}

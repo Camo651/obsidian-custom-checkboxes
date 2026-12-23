@@ -19,6 +19,7 @@ import { buildTaskEditorExtensions,
 	makeTaskNotesAtSelection,
 	promoteCheckboxAt, } from "./src/obsidian/taskEditor";
 import { TASK_VIEW_TYPE, TaskSidebarView } from "./src/obsidian/TaskSidebarView";
+import { NewTaskModal } from "./src/obsidian/newTaskModal";
 import { TaskNoteService } from "./src/tasks/TaskNoteService";
 import { TaskPanelController } from "./src/tasks/TaskPanelController";
 import { childrenText, parseTaskLine } from "./src/tasks/taskLine";
@@ -304,6 +305,22 @@ export default class CustomCheckboxesPlugin extends Plugin {
 			id: "open-task-panel",
 			name: "Open task panel",
 			callback: () => void this.revealTaskView(),
+		});
+
+		this.addCommand({
+			id: "new-task",
+			name: "New task",
+			callback: () => {
+				const active = this.app.workspace.getActiveFile();
+				const project =
+					active && tasks.isProject(active) ? active : null;
+				new NewTaskModal(
+					this.app,
+					this.services!,
+					{ project },
+					project ? project.basename : "New task",
+				).open();
+			},
 		});
 
 		this.addCommand({

@@ -35,6 +35,17 @@ import { isRecurring, lineChar, parseSeries } from "./recurrence";
 
 type Listener = () => void;
 
+export interface NewTaskOptions {
+	title: string;
+	body?: string;
+	char?: string;
+	project?: TFile | null;
+	parent?: TFile | null;
+	scheduled?: string | null;
+	notBefore?: string | null;
+	completeBy?: string | null;
+}
+
 export interface TaskSnapshot {
 	id: string;
 	file: TFile;
@@ -1254,25 +1265,6 @@ export class TaskNoteService {
 		return this.app.vault.create(path, lines.join("\n"));
 	}
 
-	async addTaskToProject(
-		project: TFile,
-		text: string,
-	): Promise<string | null> {
-		const body = text.trim();
-		if (!body) return null;
-		const today = await this.dailyNote(localDate());
-		const id = await this.createNote(today, `new:${body}`, body, "", "", {
-			project: this.linkTo(project, normalizePath(`${this.folder}/x.md`)),
-		});
-		if (!id) return null;
-		const created = this.byId.get(id);
-		if (!created) return id;
-		await this.editLines(today, (lines) =>
-			this.insertIntoTodo(lines, [`- [[${this.linkTarget(created)}]]`]),
-		);
-		return id;
-	}
-
 	parentTaskOf(id: string): TaskRef | null {
 		const note = this.byId.get(id);
 		if (!note) return null;
@@ -1327,23 +1319,43 @@ export class TaskNoteService {
 		);
 	}
 
-	async addSubtask(parent: TFile, text: string): Promise<string | null> {
-		const body = text.trim();
-		if (!body) return null;
-		const fm = this.app.metadataCache.getFileCache(parent)?.frontmatter ?? {};
-		const project = this.resolveProject(fm.project, parent.path);
-		const at = normalizePath(`${this.folder}/x.md`);
-		const today = await this.dailyNote(localDate());
-		const id = await this.createNote(today, `new:${body}`, body, "", "", {
-			parent: this.linkTo(parent, at),
-			...(project ? { project: this.linkTo(project, at) } : {}),
-		});
-		if (!id) return null;
-		const created = this.byId.get(id);
-		if (!created) return id;
-		await this.editLines(today, (lines) =>
-			this.insertIntoTodo(lines, [`- [[${this.linkTarget(created)}]]`]),
-		);
+	async createTask(opts: NewTaskOptions): Promise<string | null> {
+		const title = opts.title.trim();
+		if (!title) return null;
+		await this.ensureFolder(this.folder);
+		const id = makeTaskId((x) => this.byId.has(x));
+		const path = this.uniquePath(this.folder, titleToFilename(title));
+		const variants = this.variants();
+		const char = opts.char ?? "";
+		const now = new Date();
+		const lines = [
+			"---",
+			`taskId: ${id}`,
+			`title: ${yamlString(title)}`,
+			`status: ${statusForChar(char, variants)}`,
+			`scheduled: ${opts.scheduled ?? ""}`,
+			`project: ${opts.project ? yamlString(this.linkTo(opts.project, path)) : ""}`,
+		];
+		if (opts.parent) lines.push(`parent: ${yamlString(this.linkTo(opts.parent, path))}`);
+		if (opts.notBefore) lines.push(`notBefore: ${opts.notBefore}`);
+		if (opts.completeBy) lines.push(`completeBy: ${opts.completeBy}`);
+		lines.push("blockedBy: []", `dateCreated: ${localIsoNow(now)}`);
+		if (isCompletedChar(char, variants)) {
+			lines.push(`completedDate: ${localDate(now)}`);
+		}
+		lines.push("tags:", "  - task", "---", "");
+		const text = normalizeBody(opts.body ?? "");
+		const content = lines.join("\n") + (text ? `${text}\n` : "\n");
+		this.selfWrites.add(path);
+		const file = await this.app.vault.create(path, content);
+		this.byId.set(id, file);
+		this.notify();
+		if (opts.scheduled) {
+			const day = await this.dailyNote(opts.scheduled);
+			await this.editLines(day, (ls) =>
+				this.insertIntoTodo(ls, [`- [[${this.linkTarget(file)}]]`]),
+			);
+		}
 		return id;
 	}
 
