@@ -19,7 +19,8 @@ import { ListView } from "./ListView";
 import { type OpenProject, ProjectRowBody } from "./ProjectTree";
 import { NameModal } from "../../obsidian/pickers";
 import { NewTaskModal } from "../../obsidian/newTaskModal";
-import { type QuickEditAt, TaskQuickEdit, useQuickEditTrigger } from "./TaskQuickEdit";
+import { type QuickEditAt, TaskQuickEdit, taskMenuEntries, useQuickEditTrigger } from "./TaskQuickEdit";
+import { DragMenu } from "./DragMenu";
 
 export function TaskListRow({
 	snap,
@@ -45,11 +46,13 @@ export function TaskListRow({
 		: null;
 	const parent = tasks.parentTaskOf(id);
 	const [quick, setQuick] = useState<QuickEditAt | null>(null);
-	const hold = useQuickEditTrigger(setQuick);
+	const [menu, setMenu] = useState<(QuickEditAt & { drag: boolean }) | null>(null);
+	const settings = useSettings();
+	const hold = useQuickEditTrigger((at, drag) => setMenu({ ...at, drag }));
 	const parentTitle = parent ? plainTitle(parent.title) || parent.file.basename : null;
 	return (
 		<div
-			className={"ccb-list-task" + (closed ? " is-closed" : "") + (quick ? " is-editing" : "")}
+			className={"ccb-list-task" + (closed ? " is-closed" : "") + (quick || menu ? " is-editing" : "")}
 			{...hold.handlers}
 			onClick={(ev) => {
 				if (hold.fired.current) {
@@ -106,6 +109,25 @@ export function TaskListRow({
 			</span>
 			</div>
 			</div>
+			{menu && (
+				<DragMenu
+					x={menu.x}
+					y={menu.y}
+					dragMode={menu.drag}
+					onClose={() => setMenu(null)}
+					entries={taskMenuEntries({
+						app,
+						tasks,
+						settings,
+						snap,
+						showPanel: () => panel.show(id),
+						clearPanelIf: () => {
+							if (panel.getCurrent()?.id === id) panel.set(null);
+						},
+						editAll: () => setQuick({ x: menu.x, y: menu.y }),
+					})}
+				/>
+			)}
 			{quick && <TaskQuickEdit snap={snap} at={quick} onClose={() => setQuick(null)} />}
 		</div>
 	);

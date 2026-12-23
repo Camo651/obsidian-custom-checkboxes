@@ -7,8 +7,12 @@ import { plainTitle } from "../../tasks/taskLine";
 import { CheckboxIcon } from "./CheckboxIcon";
 import { DatePicker, isPast } from "./DatePicker";
 import { isoDay } from "../../lists/listQuery";
+import type { DragMenuEntry } from "./DragMenu";
+import type { TaskNoteService } from "../../tasks/TaskNoteService";
+import type { App } from "obsidian";
+import type { CustomCheckboxesSettings as Settings } from "../../types";
 
-function shortcutDays(): { label: string; day: string }[] {
+export function shortcutDays(): { label: string; day: string }[] {
 	const t = new Date();
 	const at = (n: number) => isoDay(new Date(t.getFullYear(), t.getMonth(), t.getDate() + n));
 	const toMonday = ((8 - t.getDay()) % 7) || 7;
@@ -275,10 +279,10 @@ export function TaskQuickEdit({
 	);
 }
 
-const HOLD_MS = 450;
+const HOLD_MS = 400;
 const MOVE_PX = 8;
 
-export function useQuickEditTrigger(open: (at: QuickEditAt) => void) {
+export function useQuickEditTrigger(open: (at: QuickEditAt, drag: boolean) => void) {
 	const timer = useRef<number | null>(null);
 	const start = useRef<{ x: number; y: number } | null>(null);
 	const fired = useRef(false);
@@ -301,7 +305,7 @@ export function useQuickEditTrigger(open: (at: QuickEditAt) => void) {
 					fired.current = true;
 					timer.current = null;
 					navigator.vibrate?.(10);
-					open(at);
+					open(at, true);
 				}, HOLD_MS);
 			},
 			onPointerMove: (e: React.PointerEvent) => {
@@ -316,8 +320,164 @@ export function useQuickEditTrigger(open: (at: QuickEditAt) => void) {
 				e.preventDefault();
 				cancel();
 				fired.current = true;
-				open({ x: e.clientX, y: e.clientY });
+				open({ x: e.clientX, y: e.clientY }, false);
 			},
 		},
 	};
+}
+
+export function taskMenuEntries({
+	app,
+	tasks,
+	settings,
+	snap,
+	showPanel,
+	clearPanelIf,
+	editAll,
+}: {
+	app: App;
+	tasks: TaskNoteService;
+	settings: Settings;
+	snap: TaskSnapshot;
+	showPanel: () => void;
+	clearPanelIf: () => void;
+	editAll: () => void;
+}): DragMenuEntry[] {
+	const id = snap.id;
+	const fm = snap.frontmatter;
+	const char = tasks.charOf(fm);
+	const title = plainTitle(asString(fm.title)) || snap.file.basename;
+	const scheduled = asString(fm.scheduled).slice(0, 10);
+	const notBefore = asString(fm.notBefore).slice(0, 10);
+	const completeBy = (asString(fm.completeBy) || asString(fm.due)).slice(0, 10);
+	const project = tasks.resolveProject(fm.project, snap.file.path);
+	const parent = tasks.parentTaskOf(id);
+	const days = shortcutDays();
+	const dateMenu = (
+		key: string,
+		current: string,
+		set: (d: string | null) => void,
+		clearLabel: string,
+	): DragMenuEntry[] => [
+		...days.map((d) => ({
+			key: `${key}-${d.label}`,
+			label: d.label,
+			icon: "calendar",
+			active: d.day === current,
+			run: () => set(d.day),
+		})),
+		{ key: `${key}-pick`, label: "Pick a date…", icon: "calendar-search", run: editAll },
+		...(current
+			? (["separator", { key: `${key}-clear`, label: clearLabel, icon: "x", run: () => set(null) }] as DragMenuEntry[])
+			: []),
+	];
+	return [
+		{
+			key: "status",
+			label: "Status",
+			icon: "circle-dot",
+			children: settings.variants.map((v) => ({
+				key: `status-${v.character || "open"}`,
+				label: v.name || "Open",
+				iconNode: <CheckboxIcon char={v.character} variant={v} interactive={false} />,
+				active: v.character === char,
+				run: () => void tasks.setStatusChar(id, v.character),
+			})),
+		},
+		{
+			key: "schedule",
+			label: "Reschedule",
+			icon: "calendar",
+			children: dateMenu("schedule", scheduled, (d) => void tasks.setScheduled(id, d), "Unschedule"),
+		},
+		{
+			key: "due",
+			label: "Complete by",
+			icon: "flag",
+			children: dateMenu(
+				"due",
+				completeBy,
+				(d) =>
+					void tasks
+						.setField(id, "completeBy", d)
+						.then(() => (fm.due != null ? tasks.setField(id, "due", null) : undefined)),
+				"Remove deadline",
+			),
+		},
+		{
+			key: "start",
+			label: "Can't start before",
+			icon: "hourglass",
+			children: dateMenu("start", notBefore, (d) => void tasks.setField(id, "notBefore", d), "Clear"),
+		},
+		{
+			key: "project",
+			label: "Project",
+			icon: "folder-kanban",
+			hint: project?.basename,
+			children: [
+				{
+					key: "project-pick",
+					label: "Choose project…",
+					icon: "folder-search",
+					run: () =>
+						new ProjectPickerModal(app, tasks, null, (p) => void tasks.setProject(id, p), "No project").open(),
+				},
+				...(project
+					? ([{ key: "project-clear", label: "Remove from project", icon: "x", run: () => void tasks.setProject(id, null) }] as DragMenuEntry[])
+					: []),
+			],
+		},
+		{
+			key: "parent",
+			label: "Parent task",
+			icon: "corner-left-up",
+			children: [
+				{
+					key: "parent-pick",
+					label: "Choose parent…",
+					icon: "search",
+					run: () =>
+						new TaskPickerModal(
+							app,
+							tasks,
+							new Set([id, ...tasks.descendantsOf(snap.file)]),
+							(t) => void tasks.setParentTask(id, t.file),
+							"Pick the parent task",
+						).open(),
+				},
+				...(parent
+					? ([{ key: "parent-clear", label: "Remove parent", icon: "x", run: () => void tasks.setParentTask(id, null) }] as DragMenuEntry[])
+					: []),
+			],
+		},
+		"separator",
+		{ key: "edit", label: "Edit all fields…", icon: "sliders-horizontal", run: editAll },
+		{ key: "details", label: "Open in sidebar", icon: "panel-right", run: showPanel },
+		{
+			key: "open",
+			label: "Open note",
+			icon: "file-text",
+			children: [
+				{ key: "open-here", label: "In this tab", icon: "file-text", run: () => void app.workspace.getLeaf(false).openFile(snap.file) },
+				{ key: "open-tab", label: "In a new tab", icon: "file-plus", run: () => void app.workspace.getLeaf("tab").openFile(snap.file) },
+				{ key: "open-split", label: "To the side", icon: "columns-2", run: () => void app.workspace.getLeaf("split").openFile(snap.file) },
+			],
+		},
+		"separator",
+		{
+			key: "delete",
+			label: "Delete task…",
+			icon: "trash-2",
+			danger: true,
+			run: () =>
+				new ConfirmModal(
+					app,
+					"Delete task?",
+					`"${title}" will be moved to the trash. Lines that showed it become plain checkboxes.`,
+					"Delete",
+					() => void tasks.deleteTask(id).then((ok) => ok && clearPanelIf()),
+				).open(),
+		},
+	];
 }

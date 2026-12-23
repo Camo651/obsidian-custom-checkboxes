@@ -34,12 +34,16 @@ function BodyEditor({
 	submit.current = onSubmit;
 	const [fallback, setFallback] = useState(false);
 	const [text, setText] = useState(initial);
+	const [empty, setEmpty] = useState(initial.trim() === "");
 	const area = useRef<HTMLTextAreaElement | null>(null);
 
 	useEffect(() => {
 		const el = host.current;
 		if (!el) return;
-		const made = createEmbeddedEditor(app, el, initial, onChange, () =>
+		const made = createEmbeddedEditor(app, el, initial, (v) => {
+			setEmpty(v === "");
+			onChange(v);
+		}, () =>
 			submit.current(),
 		);
 		if (!made) setFallback(true);
@@ -61,14 +65,18 @@ function BodyEditor({
 		<>
 			<div
 				ref={host}
-				className="ccb-new-task-body markdown-source-view mod-cm6 is-live-preview"
+				className={
+					"ccb-new-task-body markdown-source-view mod-cm6 is-live-preview" +
+					(empty ? " is-empty" : "")
+				}
+				data-placeholder="Add a description…"
 				hidden={fallback}
 			/>
 			{fallback && (
 				<textarea
 					ref={area}
 					className="ccb-new-task-body-input"
-					placeholder="Add a description (Markdown)"
+					placeholder="Add a description…"
 					value={text}
 					onChange={(e) => {
 						setText(e.target.value);
@@ -169,7 +177,7 @@ export function NewTaskForm({
 				}
 			}}
 		>
-			<div className="ccb-new-task-crumb">{heading}</div>
+			{heading && <div className="ccb-new-task-crumb">{heading}</div>}
 			<textarea
 				ref={titleRef}
 				className="ccb-new-task-title"
