@@ -1923,6 +1923,39 @@ body.ccb-shift .cm-line.ccb-plain-task .ccb-checkbox:hover {
   color: var(--text-error);
 }
 
+.ccb-list {
+  container-type: inline-size;
+}
+
+@container (max-width: 520px) {
+  .ccb-list .ccb-list-task,
+  .ccb-list.is-compact .ccb-list-task {
+    align-items: flex-start;
+    padding-top: 5px;
+    padding-bottom: 5px;
+    border-radius: 0;
+    border-bottom: 1px solid var(--background-modifier-border);
+  }
+
+  .ccb-list-row-wrap:last-child > .ccb-list-task {
+    border-bottom: none;
+  }
+
+  .ccb-list-task-title {
+    flex: 1 1 calc(100% - 30px);
+  }
+
+  .ccb-list-task-metas {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+    margin-left: 24px;
+  }
+
+  .ccb-list-task-metas:empty {
+    display: none;
+  }
+}
+
 .ccb-list-more {
   padding: 4px 8px;
   font-size: var(--font-ui-smaller);

@@ -45,6 +45,25 @@ export function formatDay(value: string): string {
 	return label;
 }
 
+export function formatDayShort(value: string): string {
+	const d = parseDate(value);
+	if (!d) return value;
+	const today = new Date();
+	const offset = Math.round(
+		(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() -
+			new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) /
+			86400000,
+	);
+	if (offset === 0) return "Today";
+	if (offset === 1) return "Tomorrow";
+	if (offset === -1) return "Yesterday";
+	return d.toLocaleDateString(undefined, {
+		month: "short",
+		day: "numeric",
+		...(d.getFullYear() !== today.getFullYear() ? { year: "numeric" } : {}),
+	});
+}
+
 export function isPast(value: string): boolean {
 	const d = parseDate(value);
 	if (!d) return false;

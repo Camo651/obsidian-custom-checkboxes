@@ -11,7 +11,7 @@ import {
 	taskTitle,
 } from "../../lists/fields";
 import { asString, StatusIcon, useTasksVersion } from "./TaskPanel";
-import { formatDay, isPast } from "./DatePicker";
+import { formatDay, formatDayShort, isPast } from "./DatePicker";
 import { ProjectIcon } from "./ProjectChip";
 import { Icon } from "./Props";
 import { ListView } from "./ListView";
@@ -22,9 +22,11 @@ import { NewTaskModal } from "../../obsidian/newTaskModal";
 export function TaskListRow({
 	snap,
 	showProject,
+	hideDate = null,
 }: {
 	snap: TaskSnapshot;
 	showProject: boolean;
+	hideDate?: string | null;
 }) {
 	const app = useApp();
 	const tasks = useTaskNotes();
@@ -67,19 +69,19 @@ export function TaskListRow({
 					{project.basename}
 				</span>
 			)}
-			{scheduled && (
-				<span className="ccb-list-task-meta" title="Scheduled">
+			{scheduled && scheduled !== hideDate && (
+				<span className="ccb-list-task-meta" title={`Scheduled ${formatDay(scheduled)}`}>
 					<Icon name="calendar" />
-					{formatDay(scheduled)}
+					{formatDayShort(scheduled)}
 				</span>
 			)}
 			{completeBy && (
 				<span
 					className={"ccb-list-task-meta" + (isPast(completeBy) && !closed ? " is-warn" : "")}
-					title="Complete by"
+					title={`Complete by ${formatDay(completeBy)}`}
 				>
 					<Icon name="flag" />
-					{formatDay(completeBy)}
+					{formatDayShort(completeBy)}
 				</span>
 			)}
 			</span>
@@ -169,7 +171,9 @@ export function TaskList({
 			noteDate={noteDate}
 			searchText={search}
 			rowKey={(t) => t.file.path}
-			renderRow={(t) => <TaskListRow snap={t} showProject={!groupedByProject} />}
+			renderRow={(t) => (
+				<TaskListRow snap={t} showProject={!groupedByProject} hideDate={noteDate ?? null} />
+			)}
 			noun={["task", "tasks"]}
 			toolbar={toolbar}
 			compact={compact}

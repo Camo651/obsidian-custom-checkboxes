@@ -4,7 +4,7 @@ import { useApp, useTaskNotes } from "../contexts";
 import { asString } from "./TaskPanel";
 import { ProjectIcon } from "./ProjectChip";
 import { Icon } from "./Props";
-import { formatDay } from "./DatePicker";
+import { formatDayShort } from "./DatePicker";
 import { NameModal } from "../../obsidian/pickers";
 
 const FINISHED = new Set(["done", "dropped"]);
@@ -85,7 +85,7 @@ export function ProjectRowBody({
 				{stats.nextDeadline && (
 					<span className="ccb-project-meta" title="Next task deadline">
 						<Icon name="flag" />
-						{formatDay(stats.nextDeadline)}
+						{formatDayShort(stats.nextDeadline)}
 					</span>
 				)}
 			</span>
