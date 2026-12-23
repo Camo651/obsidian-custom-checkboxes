@@ -101,7 +101,7 @@ export const DEFAULT_SETTINGS: CustomCheckboxesSettings = {
 	historyShow: true,
 	historyOrder: "oldest",
 	historyHidden:
-		"taskId, dateCreated, dateModified, completedDate, worked, type, recurrenceStart, recurrenceEnd, suggestionDiscarded, deferred",
+		"taskId, dateCreated, dateModified, completedDate, worked, type, recurrenceStart, recurrenceEnd, suggestionDiscarded, deferred, source, context",
 };
 
 /** Matches a task list line:  - [x] something */

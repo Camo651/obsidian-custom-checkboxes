@@ -13,6 +13,7 @@ const WHO: Record<string, [string, string]> = {
 	user: ["You", "Made by you in Obsidian"],
 	plugin: ["Auto", "Made by the plugin by itself"],
 	outside: ["Agent", "Made outside Obsidian"],
+	git: ["Git", "Recovered from git, so the time is approximate"],
 	agent: ["Agent", "Written outside Obsidian"],
 };
 

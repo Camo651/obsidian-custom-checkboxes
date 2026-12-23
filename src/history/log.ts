@@ -58,6 +58,7 @@ interface Layout {
 }
 
 export const AGENT = "agent";
+export const GIT = "git";
 const STAMPED = new Set(["user", "plugin", "outside"]);
 const KINDS = new Set<string>(["start", "set", "add", "remove", "comment", "resolve", "reopen"]);
 const FENCE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
@@ -295,7 +296,7 @@ function readEvent(raw: unknown): HistoryEvent | null {
 		...(e.auto != null ? { auto: String(e.auto) } : {}),
 	} as HistoryEvent;
 	if (STAMPED.has(event.by) && String(e.seal ?? "") === sealOf(event)) return event;
-	return { ...event, by: AGENT, claimed: event.by };
+	return { ...event, by: event.by === GIT ? GIT : AGENT, claimed: event.by };
 }
 
 function isHeaderLine(line: string): boolean {

@@ -112,8 +112,9 @@ export function buildTimeline(all: HistoryEvent[], opts: DescribeOptions): Timel
 		const due = day(state.get("scheduled"));
 		if (!due || missed || !state.has("taskId")) return;
 		const end = dayDate(due, 1).getTime();
-		if (end > until || scheduledAt >= end || !isOpen()) return;
+		if (end > until || scheduledAt >= end) return;
 		missed = true;
+		if (!isOpen()) return;
 		entries.push({
 			key: `missed-${due}-${scheduledAt}`,
 			at: end - 1,
@@ -148,13 +149,14 @@ export function buildTimeline(all: HistoryEvent[], opts: DescribeOptions): Timel
 		}
 		if (changes.some((e) => e.do === "start") && !started) {
 			started = true;
-			const created = Date.parse(String(state.get("dateCreated") ?? ""));
-			const isNew = Math.abs(created - at) < 60_000;
+			const created = String(state.get("dateCreated") ?? "");
+			const isNew = DAY_RE.test(created) ? dayOf(at) <= created : Math.abs(Date.parse(created) - at) < 60_000;
+			const recovered = group[0].claimed != null;
 			entries.push({
 				key: `start-${at}`,
 				at,
 				by: group[0].by,
-				items: [{ text: isNew ? "Created" : "Timeline started" }],
+				items: [{ text: isNew ? "Created" : recovered ? "First recorded" : "Timeline started" }],
 			});
 		}
 		const shown = changes.filter((e) => e.do !== "start" && e.auto !== "rename");
@@ -202,7 +204,7 @@ function describeGroup(
 		const field = e.field as string;
 		const text = (v: unknown) => plainValue(v, opts.now);
 		const label = (d: string) => dayLabel(d, opts.now);
-		if (field === "title") return { text: "Renamed to", value: text(e.to) };
+		if (field === "title") return text(e.from) === text(e.to) ? null : { text: "Renamed to", value: text(e.to) };
 		if (field === "status") {
 			if (recurrence) return null;
 			const status = String(e.to ?? "open");
