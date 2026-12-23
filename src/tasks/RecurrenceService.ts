@@ -1,6 +1,7 @@
 import { type App, TFile } from "obsidian";
 import type { TaskNoteService } from "./TaskNoteService";
 import { localDate } from "./TaskNoteService";
+import type { WriteMeta } from "../history/HistoryService";
 import {
 	childEnd,
 	childIndent,
@@ -49,6 +50,7 @@ export class RecurrenceService {
 	private async patch(
 		file: TFile,
 		fn: (front: Record<string, unknown>) => void,
+		meta: WriteMeta = {},
 	): Promise<void> {
 		const cache = this.app.metadataCache;
 		const settled = new Promise<void>((resolve) => {
@@ -62,7 +64,7 @@ export class RecurrenceService {
 			});
 			const timer = window.setTimeout(done, 2000);
 		});
-		await this.tasks.patchFrontmatter(file, fn);
+		await this.tasks.patchFrontmatter(file, fn, meta);
 		await settled;
 	}
 
@@ -142,7 +144,7 @@ export class RecurrenceService {
 			front.scheduled = due ?? null;
 			if (finished) front.status = "ended";
 			else if (front.status === "ended") front.status = "active";
-		});
+		}, { auto: (field) => (field === "instances" ? undefined : "repeat") });
 	}
 
 	async setRecurrence(id: string, settings: RecurrenceSettings | null): Promise<void> {
@@ -200,7 +202,7 @@ export class RecurrenceService {
 		const due = nextDue(series, this.today(), this.closed);
 		await this.patch(file, (front) => {
 			front.scheduled = due ?? null;
-		});
+		}, { auto: "repeat" });
 	}
 
 	private dailyNotes(): { file: TFile; date: string }[] {
@@ -377,7 +379,7 @@ export class RecurrenceService {
 					await this.patch(file, (front) => {
 						front.scheduled = due ?? null;
 						if (finished) front.status = "ended";
-					});
+					}, { auto: "repeat", stable: true });
 				}
 			}
 		});

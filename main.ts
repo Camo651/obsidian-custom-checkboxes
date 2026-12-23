@@ -22,6 +22,7 @@ import { TASK_VIEW_TYPE, TaskSidebarView } from "./src/obsidian/TaskSidebarView"
 import { NewTaskModal } from "./src/obsidian/newTaskModal";
 import { TASKS_VIEW_TYPE, TasksView } from "./src/obsidian/TasksView";
 import { convertBlocksInText, registerQueryBlocks } from "./src/obsidian/queryBlock";
+import { buildTypingWatcher, registerHistoryBlock } from "./src/obsidian/historyBlock";
 import { projectFields, taskFields } from "./src/lists/fields";
 import {
 	HOME_VIEW_TYPE,
@@ -72,6 +73,7 @@ export default class CustomCheckboxesPlugin extends Plugin {
 	}
 
 	async onunload() {
+		this.services?.tasks.history.destroy();
 		await this.services?.settings.flush();
 		this.menuRoot?.unmount();
 		this.menuRoot = null;
@@ -167,6 +169,21 @@ export default class CustomCheckboxesPlugin extends Plugin {
 			void this.openTasksView(),
 		);
 		registerQueryBlocks(this, this.services!);
+		registerHistoryBlock(this, this.services);
+		this.registerEditorExtension(buildTypingWatcher(tasks.history));
+		const onPropertyEdit = (ev: Event) => {
+			const target = ev.target as HTMLElement | null;
+			if (!target?.closest?.(".metadata-container")) return;
+			const file = this.app.workspace.getActiveFile();
+			if (file) tasks.history.noteTyped(file.path, true);
+		};
+		for (const type of ["pointerdown", "keydown"] as const) {
+			this.registerDomEvent(document, type, onPropertyEdit, { capture: true });
+		}
+		this.registerDomEvent(document, "visibilitychange", () => {
+			if (document.visibilityState === "hidden") void tasks.history.flush();
+		});
+		this.registerEvent(this.app.workspace.on("quit", (work) => work.add(() => tasks.history.flush())));
 		this.registerView(HOME_VIEW_TYPE, (leaf) => new HomeView(leaf, this.services!));
 		this.registerView(TIMELINE_VIEW_TYPE, (leaf) => new TimelineView(leaf, this.services!));
 		this.registerView(
@@ -261,17 +278,20 @@ export default class CustomCheckboxesPlugin extends Plugin {
 
 		this.app.workspace.onLayoutReady(() => {
 			tasks.rebuildIndex();
+			tasks.history.start();
 			this.rerenderPreviews();
 			let firstResolve = true;
 			this.registerEvent(
-				this.app.metadataCache.on("changed", (file, _data, cache) =>
-					tasks.onMetadataChanged(file, cache),
-				),
+				this.app.metadataCache.on("changed", (file, _data, cache) => {
+					tasks.onMetadataChanged(file, cache);
+					tasks.history.onChanged(file, cache);
+				}),
 			);
 			this.registerEvent(
 				this.app.metadataCache.on("resolved", () => {
 					tasks.rebuildIndex();
 					if (firstResolve) {
+						tasks.history.start();
 						firstResolve = false;
 						this.rerenderPreviews();
 						if (tasks.enabled) void tasks.recurrence.dailyPass();
@@ -282,10 +302,16 @@ export default class CustomCheckboxesPlugin extends Plugin {
 				this.app.vault.on("modify", (file) => tasks.onModified(file)),
 			);
 			this.registerEvent(
-				this.app.vault.on("delete", (file) => tasks.onDeleted(file)),
+				this.app.vault.on("delete", (file) => {
+					tasks.onDeleted(file);
+					tasks.history.onDeleted(file.path);
+				}),
 			);
 			this.registerEvent(
-				this.app.vault.on("rename", () => tasks.onRenamed()),
+				this.app.vault.on("rename", (file, oldPath) => {
+					tasks.onRenamed();
+					tasks.history.onRenamed(file, oldPath);
+				}),
 			);
 			this.registerEvent(
 				this.app.vault.on("create", (file) => {
@@ -303,6 +329,7 @@ export default class CustomCheckboxesPlugin extends Plugin {
 			this.registerInterval(
 				window.setInterval(() => {
 					if (tasks.enabled) tasks.recurrence.tick();
+					tasks.history.markSeen();
 				}, 60_000),
 			);
 			const graphIcons = new GraphIcons(this.app, tasks);
@@ -367,6 +394,26 @@ export default class CustomCheckboxesPlugin extends Plugin {
 			id: "open-homepage",
 			name: "Open homepage",
 			callback: () => void this.openSingleton(HOME_VIEW_TYPE),
+		});
+
+		this.addCommand({
+			id: "add-note-timeline",
+			name: "Add a timeline to this note",
+			checkCallback: (checking) => {
+				const file = this.app.workspace.getActiveFile();
+				if (!file || file.extension !== "md") return false;
+				if (!checking) {
+					void this.app.vault.read(file).then(async (text) => {
+						if (tasks.history.hasBlock(text)) {
+							new Notice("This note already has a timeline.");
+							return;
+						}
+						const added = await tasks.history.addBlock(file);
+						new Notice(added ? "Timeline added at the end of this note." : "Couldn't add a timeline. Check this note's properties for errors.");
+					});
+				}
+				return true;
+			},
 		});
 
 		this.addCommand({

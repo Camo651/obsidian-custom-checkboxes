@@ -1,6 +1,6 @@
 {
   "name": "obsidian-custom-checkboxes",
-  "version": "1.23.1",
+  "version": "1.24.1",
   "description": "Configure custom checkbox variants with custom SVG icons.",
   "main": "main.js",
   "scripts": {

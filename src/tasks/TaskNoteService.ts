@@ -7,6 +7,8 @@ import {
 	TAbstractFile,
 	TFile,
 } from "obsidian";
+import { HistoryService, type WriteMeta } from "../history/HistoryService";
+import { insertBeforeHistory, splitNoteParts } from "../history/log";
 import { WORKLOG_KEY, applyStatusToLog, extendOpen } from "./worklog";
 import type { SettingsStore } from "../state/SettingsStore";
 import { RecurrenceService } from "./RecurrenceService";
@@ -139,19 +141,6 @@ export function linkTarget(link: unknown): string | null {
 	return m ? m[1] : null;
 }
 
-function splitNote(
-	content: string,
-	cache: CachedMetadata | null,
-): { head: string; body: string } {
-	const m = /^---\n[\s\S]*?\n---/.exec(content);
-	if (m) return { head: m[0], body: content.slice(m[0].length) };
-	const end = cache?.frontmatterPosition?.end.offset;
-	if (end != null) {
-		return { head: content.slice(0, end), body: content.slice(end) };
-	}
-	return { head: "", body: content };
-}
-
 export class TaskNoteService {
 	private byId = new Map<string, TFile>();
 	private listeners = new Set<Listener>();
@@ -160,12 +149,17 @@ export class TaskNoteService {
 	private editing = new Set<string>();
 	private selfWrites = new Set<string>();
 	readonly recurrence: RecurrenceService;
+	readonly history: HistoryService;
 
 	constructor(
 		private app: App,
 		private settings: SettingsStore,
 	) {
 		this.recurrence = new RecurrenceService(app, this);
+		this.history = new HistoryService(app, settings, (path) => {
+			const file = app.vault.getAbstractFileByPath(path);
+			return this.enabled && file instanceof TFile && this.idOf(file) != null;
+		});
 		setTaskLinkResolver((target) => this.idForTarget(target));
 		setTaskStatusResolver((id, date) => this.charForId(id, date));
 		setTaskTitleResolver((id) => this.titleForId(id));
@@ -459,7 +453,10 @@ export class TaskNoteService {
 		}
 		lines.push("tags:", "  - task", "---", "");
 		const text = normalizeBody(noteBody);
-		const content = lines.join("\n") + (text ? `${text}\n` : "\n");
+		const content =
+			lines.join("\n") +
+			(text ? `${text}\n` : "\n") +
+			this.history.newNoteBlock(lines.slice(0, -1).join("\n"), "");
 		this.selfWrites.add(path);
 		const file = await this.app.vault.create(path, content);
 		this.byId.set(id, file);
@@ -544,11 +541,10 @@ export class TaskNoteService {
 		}
 
 		if (Object.keys(patch).length || removals.length) {
-			this.selfWrites.add(file.path);
-			await this.app.fileManager.processFrontMatter(file, (front) => {
+			await this.patchFrontmatter(file, (front) => {
 				Object.assign(front, patch);
 				for (const k of removals) delete front[k];
-			});
+			}, { by: this.history.typedRecently(source.path) ? "user" : "outside", stable: true });
 		}
 		if (body) await this.maybeRename(file, body);
 	}
@@ -777,8 +773,7 @@ export class TaskNoteService {
 		const status = statusForChar(char, variants);
 		this.statusOverride.set(id, char);
 		this.notify();
-		this.selfWrites.add(note.path);
-		await this.app.fileManager.processFrontMatter(note, (front) => {
+		await this.patchFrontmatter(note, (front) => {
 			front.status = status;
 			if (isCompletedChar(char, variants)) {
 				front.completedDate = front.completedDate || localDate();
@@ -834,8 +829,7 @@ export class TaskNoteService {
 		}
 		const note = this.byId.get(id);
 		if (!note) return;
-		this.selfWrites.add(note.path);
-		await this.app.fileManager.processFrontMatter(note, (front) => {
+		await this.patchFrontmatter(note, (front) => {
 			front.title = clean;
 		});
 		await this.maybeRename(note, clean);
@@ -845,9 +839,19 @@ export class TaskNoteService {
 	async patchFrontmatter(
 		file: TFile,
 		fn: (front: Record<string, unknown>) => void,
+		meta: WriteMeta = {},
 	): Promise<void> {
 		this.selfWrites.add(file.path);
-		await this.app.fileManager.processFrontMatter(file, fn);
+		let before: Record<string, unknown> = {};
+		let after: Record<string, unknown> = {};
+		let at = Date.now();
+		await this.app.fileManager.processFrontMatter(file, (front) => {
+			before = JSON.parse(JSON.stringify(front));
+			fn(front);
+			after = JSON.parse(JSON.stringify(front));
+			at = Date.now();
+		});
+		this.history.queue(file, before, after, at, meta);
 	}
 
 	dateForPath(path: string): string | null {
@@ -856,19 +860,19 @@ export class TaskNoteService {
 		return dateFromNoteName(file.basename);
 	}
 
-	async setField(id: string, key: string, value: unknown): Promise<void> {
+	async setField(id: string, key: string, value: unknown, meta: WriteMeta = {}): Promise<void> {
 		const note = this.byId.get(id);
 		if (!note) return;
-		await this.setFrontmatter(note, key, value);
+		await this.setFrontmatter(note, key, value, meta);
 	}
 
 	async setFrontmatter(
 		file: TFile,
 		key: string,
 		value: unknown,
+		meta: WriteMeta = {},
 	): Promise<void> {
-		this.selfWrites.add(file.path);
-		await this.app.fileManager.processFrontMatter(file, (front) => {
+		await this.patchFrontmatter(file, (front) => {
 			const empty =
 				value == null ||
 				value === "" ||
@@ -880,7 +884,7 @@ export class TaskNoteService {
 			} else {
 				front[key] = value;
 			}
-		});
+		}, meta);
 	}
 
 	async readBody(id: string): Promise<string> {
@@ -890,21 +894,12 @@ export class TaskNoteService {
 	}
 
 	async readFileBody(file: TFile): Promise<string> {
-		const content = await this.app.vault.cachedRead(file);
-		const cache = this.app.metadataCache.getFileCache(file);
-		return normalizeBody(splitNote(content, cache).body);
+		return normalizeBody(splitNoteParts(await this.app.vault.cachedRead(file)).main);
 	}
 
-	async writeFileBody(file: TFile, body: string): Promise<void> {
-		const next = normalizeBody(body);
-		const cache = this.app.metadataCache.getFileCache(file);
+	async writeFileBody(file: TFile, body: string): Promise<boolean> {
 		this.selfWrites.add(file.path);
-		await this.app.vault.process(file, (content) => {
-			const { head } = splitNote(content, cache);
-			if (normalizeBody(splitNote(content, cache).body) === next) return content;
-			if (!head) return next ? `${next}\n` : "";
-			return next ? `${head}\n\n${next}\n` : `${head}\n`;
-		});
+		return this.history.writeMain(file, normalizeBody(body));
 	}
 
 	async deleteTask(id: string): Promise<boolean> {
@@ -968,11 +963,10 @@ export class TaskNoteService {
 					(l) => this.resolveLink(l, file.path) !== note,
 				);
 				if (parentHit || kept.length !== blockers.length) {
-					this.selfWrites.add(file.path);
-					await this.app.fileManager.processFrontMatter(file, (f) => {
+					await this.patchFrontmatter(file, (f) => {
 						if (parentHit) delete f.parent;
 						if (kept.length !== blockers.length) f.blockedBy = kept;
-					});
+					}, { auto: "cleanup" });
 				}
 			}
 		}
@@ -1038,11 +1032,7 @@ export class TaskNoteService {
 			/^#{1,6}\s+todo\s*$/i.test(l.trim()),
 		);
 		if (heading < 0) {
-			const out = lines.slice();
-			while (out.length && out[out.length - 1].trim() === "") out.pop();
-			if (out.length) out.push("");
-			out.push("## Todo", ...block, "");
-			return out;
+			return insertBeforeHistory(lines, ["## Todo", ...block]);
 		}
 		let at = heading + 1;
 		for (let i = heading + 1; i < lines.length; i++) {
@@ -1127,8 +1117,7 @@ export class TaskNoteService {
 		const note = this.byId.get(id);
 		if (!note || blocker === note) return;
 		const link = this.linkTo(blocker, note.path);
-		this.selfWrites.add(note.path);
-		await this.app.fileManager.processFrontMatter(note, (front) => {
+		await this.patchFrontmatter(note, (front) => {
 			const list = asList(front.blockedBy);
 			if (!list.some((l) => this.resolveLink(l, note.path) === blocker)) {
 				list.push(link);
@@ -1140,8 +1129,7 @@ export class TaskNoteService {
 	async removeBlocker(id: string, link: string): Promise<void> {
 		const note = this.byId.get(id);
 		if (!note) return;
-		this.selfWrites.add(note.path);
-		await this.app.fileManager.processFrontMatter(note, (front) => {
+		await this.patchFrontmatter(note, (front) => {
 			front.blockedBy = asList(front.blockedBy).filter((l) => l !== link);
 		});
 	}
@@ -1373,7 +1361,10 @@ export class TaskNoteService {
 		}
 		lines.push("tags:", "  - task", "---", "");
 		const text = normalizeBody(opts.body ?? "");
-		const content = lines.join("\n") + (text ? `${text}\n` : "\n");
+		const content =
+			lines.join("\n") +
+			(text ? `${text}\n` : "\n") +
+			this.history.newNoteBlock(lines.slice(0, -1).join("\n"), "");
 		this.selfWrites.add(path);
 		const file = await this.app.vault.create(path, content);
 		this.byId.set(id, file);
@@ -1410,8 +1401,7 @@ export class TaskNoteService {
 		const subtasks = id ? this.subtasksOf(file) : [];
 		const parentProject = this.resolveProject(fm.project, file.path);
 		await this.moveInto(file, this.projectsFolder);
-		this.selfWrites.add(file.path);
-		await this.app.fileManager.processFrontMatter(file, (front) => {
+		await this.patchFrontmatter(file, (front) => {
 			for (const key of [
 				"taskId", "title", "status", "scheduled", "notBefore", "notBeforeReason",
 				"completeByReason", "estimate", "worked", "project", "parent", "blockedBy", "completedDate",
@@ -1430,8 +1420,7 @@ export class TaskNoteService {
 			front.tags = tags;
 		});
 		for (const t of subtasks) {
-			this.selfWrites.add(t.file.path);
-			await this.app.fileManager.processFrontMatter(t.file, (front) => {
+			await this.patchFrontmatter(t.file, (front) => {
 				delete front.parent;
 				front.project = this.linkTo(file, t.file.path);
 			});
@@ -1460,8 +1449,7 @@ export class TaskNoteService {
 		const title = file.basename;
 		await this.moveInto(file, this.folder);
 		const id = makeTaskId((x) => this.byId.has(x));
-		this.selfWrites.add(file.path);
-		await this.app.fileManager.processFrontMatter(file, (front) => {
+		await this.patchFrontmatter(file, (front) => {
 			for (const key of ["type", "icon", "parent", "kind"]) delete front[key];
 			const keep = { ...front };
 			for (const key of Object.keys(front)) delete front[key];
@@ -1482,15 +1470,13 @@ export class TaskNoteService {
 		});
 		this.byId.set(id, file);
 		for (const t of members) {
-			this.selfWrites.add(t.file.path);
-			await this.app.fileManager.processFrontMatter(t.file, (front) => {
+			await this.patchFrontmatter(t.file, (front) => {
 				front.parent = this.linkTo(file, t.file.path);
 				front.project = parentProject ? this.linkTo(parentProject, t.file.path) : null;
 			});
 		}
 		for (const p of children) {
-			this.selfWrites.add(p.path);
-			await this.app.fileManager.processFrontMatter(p, (front) => {
+			await this.patchFrontmatter(p, (front) => {
 				if (parentProject) front.parent = this.linkTo(parentProject, p.path);
 				else delete front.parent;
 			});

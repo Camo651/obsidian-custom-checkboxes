@@ -124,6 +124,10 @@ export class SettingsStore {
 			focusBackground: readPercent(obj.focusBackground, DEFAULT_SETTINGS.focusBackground),
 			timelineGraceMinutes: readMinutes(obj.timelineGraceMinutes, DEFAULT_SETTINGS.timelineGraceMinutes),
 			lineUpAfterFlickBack: readBoolean(obj.lineUpAfterFlickBack, DEFAULT_SETTINGS.lineUpAfterFlickBack),
+			historyRecord: readBoolean(obj.historyRecord, DEFAULT_SETTINGS.historyRecord),
+			historyShow: readBoolean(obj.historyShow, DEFAULT_SETTINGS.historyShow),
+			historyOrder: obj.historyOrder === "newest" ? "newest" : DEFAULT_SETTINGS.historyOrder,
+			historyHidden: readString(obj.historyHidden, DEFAULT_SETTINGS.historyHidden),
 		};
 		return new SettingsStore(merged, persist, debounceMs);
 	}

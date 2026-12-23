@@ -47,6 +47,10 @@ export interface CustomCheckboxesSettings {
 	focusBackground: number;
 	timelineGraceMinutes: number;
 	lineUpAfterFlickBack: boolean;
+	historyRecord: boolean;
+	historyShow: boolean;
+	historyOrder: "newest" | "oldest";
+	historyHidden: string;
 }
 
 /** The duration of a long press to open the menu. */
@@ -93,6 +97,11 @@ export const DEFAULT_SETTINGS: CustomCheckboxesSettings = {
 	focusBackground: 0,
 	timelineGraceMinutes: 30,
 	lineUpAfterFlickBack: true,
+	historyRecord: true,
+	historyShow: true,
+	historyOrder: "oldest",
+	historyHidden:
+		"taskId, dateCreated, dateModified, completedDate, worked, type, recurrenceStart, recurrenceEnd, suggestionDiscarded, deferred, source, context",
 };
 
 /** Matches a task list line:  - [x] something */

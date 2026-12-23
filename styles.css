@@ -2939,3 +2939,261 @@ body .modal-container.ccb-drawer.has-keyboard .modal.ccb-new-task-modal {
   font-size: 0.95em;
   line-height: 1;
 }
+
+.ccb-history-off {
+  display: none;
+}
+
+.markdown-source-view.mod-cm6 .cm-embed-block:has(> .ccb-history-off) {
+  display: none;
+}
+
+.ccb-history {
+  margin: 14px 0 4px;
+  font-family: var(--font-interface);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-faint);
+}
+
+.ccb-history button.ccb-history-head,
+.ccb-history button.ccb-history-resolved,
+.ccb-history button.ccb-history-more {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: 2px 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  box-shadow: none;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+
+.is-mobile .ccb-history button.ccb-history-head {
+  padding: 10px 0;
+}
+
+.ccb-history button.ccb-history-head:hover,
+.ccb-history button.ccb-history-resolved:hover,
+.ccb-history button.ccb-history-more:hover {
+  color: var(--text-muted);
+}
+
+.ccb-history button:focus-visible {
+  box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
+}
+
+.ccb-history .ccb-icon .svg-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.ccb-history-chevron {
+  flex: none;
+  transition: transform 120ms ease-out;
+}
+
+.ccb-history.is-open .ccb-history-chevron {
+  transform: rotate(90deg);
+}
+
+.ccb-history-title {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.ccb-history-latest,
+.ccb-history-resolved-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ccb-history-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+}
+
+.ccb-history-bad {
+  color: var(--text-warning, var(--text-error));
+}
+
+.ccb-history ul.ccb-history-list {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+}
+
+.ccb-history ul.ccb-history-list > li::before,
+.ccb-history ul.ccb-history-list > li::marker {
+  content: none;
+}
+
+.ccb-history li.ccb-history-event {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 2px 0;
+}
+
+.ccb-history-day {
+  flex: none;
+  width: 44px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ccb-history-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-top: 5.5px;
+  border: 1px solid var(--text-faint);
+  border-radius: 50%;
+}
+
+.ccb-history-event.is-linked::after {
+  content: "";
+  position: absolute;
+  left: 55px;
+  top: 17px;
+  bottom: -5px;
+  width: 1px;
+  background: var(--background-modifier-border);
+}
+
+.ccb-history-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ccb-history-author {
+  flex: none;
+  margin-left: auto;
+  font-size: 10px;
+  opacity: 0.75;
+}
+
+.ccb-history-value {
+  color: var(--text-muted);
+}
+
+.ccb-history li.ccb-history-comment {
+  margin: 6px 0;
+  list-style: none;
+  padding: 6px 10px 8px;
+  border-radius: 10px;
+  background: var(--background-secondary);
+}
+
+.theme-dark .ccb-history li.ccb-history-comment {
+  background: var(--background-primary-alt);
+}
+
+.workspace-split.mod-right-split .ccb-history li.ccb-history-comment,
+.workspace-drawer .ccb-history li.ccb-history-comment {
+  background: var(--background-modifier-hover);
+}
+
+.theme-light .workspace-split.mod-right-split .ccb-history li.ccb-history-comment,
+.theme-light .workspace-drawer .ccb-history li.ccb-history-comment {
+  background: var(--background-primary);
+}
+
+.ccb-history li.ccb-history-comment.is-resolved {
+  padding: 2px 10px;
+}
+
+.ccb-history-comment-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.ccb-history-comment-actions {
+  display: inline-flex;
+}
+
+.ccb-history-comment-actions button.clickable-icon {
+  height: 20px;
+  padding: 2px 5px;
+  color: var(--text-faint);
+}
+
+.is-mobile .ccb-history-comment-actions button.clickable-icon {
+  height: 32px;
+  width: 36px;
+  margin: -6px -6px -6px 0;
+}
+
+.ccb-history-comment-text {
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--text-normal);
+}
+
+.ccb-history-comment-text > :first-child {
+  margin-top: 0;
+}
+
+.ccb-history-comment-text > :last-child {
+  margin-bottom: 0;
+}
+
+.ccb-history-add {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.ccb-history-add textarea,
+.ccb-history-add textarea:hover,
+.ccb-history-add textarea:focus {
+  flex: 1 1 auto;
+  min-height: 30px;
+  max-height: 240px;
+  padding: 5px 10px;
+  resize: none;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+  background: none;
+  box-shadow: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-normal);
+}
+
+.ccb-history-add textarea:focus {
+  border-color: var(--background-modifier-border-focus);
+}
+
+.ccb-history-add textarea::placeholder {
+  color: var(--text-faint);
+}
+
+.is-mobile .ccb-history-add textarea {
+  font-size: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ccb-history-chevron {
+    transition: none;
+  }
+}
