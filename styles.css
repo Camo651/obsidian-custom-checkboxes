@@ -3005,3 +3005,41 @@ body .modal-container.ccb-drawer.has-keyboard .modal.ccb-new-task-modal {
   font-size: var(--font-ui-smaller);
   color: var(--text-muted);
 }
+
+.ccb-timeline-needs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border: 1px solid rgba(var(--color-orange-rgb, 233, 151, 63), 0.4);
+  border-radius: 8px;
+}
+
+.ccb-timeline-needs-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.ccb-timeline-needs-title {
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ccb-timeline-needs-chips {
+  display: flex;
+  gap: 4px;
+}
+
+.ccb-timeline-chip {
+  flex: 1 1 0;
+  height: auto;
+  padding: 3px 0;
+  font-size: var(--font-ui-smaller);
+  box-shadow: none;
+}

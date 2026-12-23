@@ -11,6 +11,7 @@ import { asString, StatusIcon, useTasksVersion } from "./TaskPanel";
 import { Icon } from "./Props";
 
 const PX_PER_HOUR = 60;
+const QUICK_ESTIMATES = [0.25, 0.5, 1, 2, 4];
 const TICK_MS = 30000;
 
 function hoursOf(d: Date): number {
@@ -120,8 +121,15 @@ export function DayTimeline() {
 
 	const byId = useMemo(() => new Map(dayTasks.map((t) => [t.id, t])), [dayTasks]);
 
+	const unestimated = useMemo(
+		() => dayTasks.filter((t) => readEstimate(t.frontmatter.estimate) == null),
+		[dayTasks],
+	);
+
 	const plan = useMemo(() => {
-		const list: PlanTask[] = dayTasks.map((t) => ({
+		const list: PlanTask[] = dayTasks
+			.filter((t) => readEstimate(t.frontmatter.estimate) != null)
+			.map((t) => ({
 			id: t.id,
 			title: taskTitle(tasks, t),
 			estimate: readEstimate(t.frontmatter.estimate),
@@ -172,11 +180,11 @@ export function DayTimeline() {
 			<div className="ccb-timeline-summary">
 				{dayTasks.length === 0
 					? "No open tasks scheduled for this day."
-					: `${dayTasks.length} task${dayTasks.length === 1 ? "" : "s"} · ${formatEstimate(plan.plannedHours)} planned · ${formatEstimate(plan.freeHours)} free`}
-				{plan.missingEstimates > 0 && (
+					: `${dayTasks.length - unestimated.length} planned (${formatEstimate(plan.plannedHours)}) · ${formatEstimate(plan.freeHours)} free`}
+				{unestimated.length > 0 && (
 					<span className="ccb-timeline-warn">
 						{" "}
-						· {plan.missingEstimates} without an estimate (counted as 30m)
+						· {unestimated.length} need{unestimated.length === 1 ? "s" : ""} an estimate
 					</span>
 				)}
 			</div>
@@ -186,6 +194,34 @@ export function DayTimeline() {
 				</div>
 			)}
 			{isPast && <div className="ccb-timeline-note">This day is over. Showing how it would have flowed.</div>}
+			{unestimated.length > 0 && (
+				<div className="ccb-timeline-needs">
+					<div className="ccb-timeline-bg-head">Needs an estimate</div>
+					<div className="ccb-timeline-note">These stay off the timeline until you say how long they take.</div>
+					{unestimated.map((t) => (
+						<div key={t.id} className="ccb-timeline-needs-row">
+							<span
+								className="ccb-timeline-needs-title"
+								onClick={() => taskPanel.show(t.id)}
+							>
+								{taskTitle(tasks, t)}
+							</span>
+							<span className="ccb-timeline-needs-chips">
+								{QUICK_ESTIMATES.map((h) => (
+									<button
+										key={h}
+										type="button"
+										className="ccb-timeline-chip"
+										onClick={() => void tasks.setField(t.id, "estimate", h)}
+									>
+										{formatEstimate(h)}
+									</button>
+								))}
+							</span>
+						</div>
+					))}
+				</div>
+			)}
 			<div className="ccb-timeline-grid" style={{ height: (dayEnd - dayStart) * PX_PER_HOUR }}>
 				{hours.map((h) => (
 					<div
@@ -262,7 +298,7 @@ export function DayTimeline() {
 									{!short && (
 										<span className="ccb-timeline-time">
 											{time} ·{" "}
-											{b.assumed ? "no estimate" : formatEstimate(b.task.estimate ?? 0)}
+											{formatEstimate(b.task.estimate ?? 0)}
 										</span>
 									)}
 								</span>
