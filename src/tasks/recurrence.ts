@@ -274,6 +274,53 @@ export function dueOn(
 	return false;
 }
 
+export interface TaskInstance {
+	occurrence: string;
+	char: string;
+	planned: boolean;
+}
+
+export function instanceOn(
+	series: Series,
+	day: string,
+	today: string,
+	closed: ClosedTest,
+): TaskInstance | null {
+	const at = (occurrence: string, planned = false): TaskInstance => ({
+		occurrence,
+		char: planned ? "" : (entryFor(series, occurrence)?.char ?? ""),
+		planned,
+	});
+	if (series.mode === "fixed") {
+		if (entryFor(series, day)) return at(day);
+		if (series.status !== "active" && day >= today) return null;
+		return isOccurrence(series, day) ? at(day) : null;
+	}
+	const done = resolved(series, closed)
+		.filter((e) => (e.date > e.occurrence ? e.date : e.occurrence) === day)
+		.map((e) => e.occurrence)
+		.sort()
+		.pop();
+	if (done) return at(done);
+	const open = openOccurrence(series, closed);
+	if (!open || day < today) return null;
+	if (day === today) return open <= today ? at(open) : null;
+	if (day === open) return at(open);
+	return series.mode === "carry" && day > open && isOccurrence(series, day)
+		? at(day, true)
+		: null;
+}
+
+export function nextInstance(
+	series: Series,
+	today: string,
+	closed: ClosedTest,
+): TaskInstance | null {
+	const due = nextDue(series, today, closed);
+	if (!due) return null;
+	return { occurrence: due, char: entryFor(series, due)?.char ?? "", planned: false };
+}
+
 export function withEntry(
 	series: Series,
 	occurrence: string,

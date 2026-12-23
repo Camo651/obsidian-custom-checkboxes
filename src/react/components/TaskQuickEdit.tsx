@@ -4,6 +4,7 @@ import { CheckboxIcon } from "./CheckboxIcon";
 import { CalendarBody } from "./DatePicker";
 import { FOCUS_LEVELS, focusLabel, readFocus } from "../../tasks/focus";
 import { ESTIMATE_PRESETS, formatEstimate, readEstimate } from "../../tasks/estimate";
+import { isRecurring } from "../../tasks/recurrence";
 import { isoDay } from "../../lists/listQuery";
 import { activeProjects } from "../../tasks/activeProjects";
 import type { TFile } from "obsidian";
@@ -100,7 +101,7 @@ export function taskMenuEntries({
 }): DragMenuEntry[] {
 	const id = snap.id;
 	const fm = snap.frontmatter;
-	const char = tasks.charOf(fm);
+	const char = tasks.charOfTask(snap);
 	const scheduled = asString(fm.scheduled).slice(0, 10);
 	const notBefore = asString(fm.notBefore).slice(0, 10);
 	const completeBy = (asString(fm.completeBy) || asString(fm.due)).slice(0, 10);
@@ -139,7 +140,10 @@ export function taskMenuEntries({
 			? (["separator", { key: `${key}-clear`, label: clearLabel, icon: "x", run: () => set(null) }] as DragMenuEntry[])
 			: []),
 	];
-	return [
+	const hidden = new Set<string>();
+	if (isRecurring(fm)) hidden.add("schedule");
+	if (snap.instance?.planned) hidden.add("status");
+	const entries: DragMenuEntry[] = [
 		{
 			key: "status",
 			label: "Status",
@@ -149,7 +153,7 @@ export function taskMenuEntries({
 				label: v.name || "Open",
 				iconNode: <CheckboxIcon char={v.character} variant={v} interactive={false} />,
 				active: v.character === char,
-				run: () => void tasks.setStatusChar(id, v.character),
+				run: () => void tasks.setTaskChar(snap, v.character),
 			})),
 		},
 		{
@@ -262,6 +266,7 @@ export function taskMenuEntries({
 			children: dateMenu("start", notBefore, (d) => void tasks.setField(id, "notBefore", d), "Clear"),
 		},
 	];
+	return entries.filter((e) => e === "separator" || !hidden.has(e.key));
 }
 
 const LIKELY_PROJECTS = 5;

@@ -1,15 +1,15 @@
 import { createElement, useEffect, useState } from "react";
 import {
 	type App,
-	parseYaml,
 	MarkdownRenderChild,
 	type MarkdownPostProcessorContext,
 	TFile,
 } from "obsidian";
 import type { AppServices } from "../react/contexts";
 import { mountReact, type MountedRoot } from "../react/mountReact";
-import { type FieldDef, type ListQuery, parseQuery } from "../lists/listQuery";
-import { type SchemaResult, looksLikeSchema, parseSchema, toSchemaYaml } from "../lists/querySchema";
+import type { FieldDef, ListQuery } from "../lists/listQuery";
+import { toSchemaYaml } from "../lists/querySchema";
+import { type ReadBlock, readBlock } from "../lists/readBlock";
 import { projectFields, taskFields } from "../lists/fields";
 import { ProjectList, TaskList } from "../react/components/TaskLists";
 import { dateFromNoteName } from "../tasks/taskLine";
@@ -67,51 +67,6 @@ function TaskBlock({
 		exclude,
 		newTask: { project, scheduled: noteDate },
 	});
-}
-
-function truthy(v: string | undefined, fallback: boolean): boolean {
-	if (v == null) return fallback;
-	return !/^(no|off|false|hide|hidden)$/i.test(v.trim());
-}
-
-interface ReadBlock extends SchemaResult {
-	legacy: boolean;
-}
-
-function readYaml(source: string): { ok: true; value: unknown } | { ok: false; error: string } {
-	try {
-		return { ok: true, value: parseYaml(source) };
-	} catch (e) {
-		return { ok: false, error: e instanceof Error ? e.message.split("\n")[0] : String(e) };
-	}
-}
-
-export function readBlock<T>(source: string, fields: FieldDef<T>[]): ReadBlock {
-	const y = readYaml(source);
-	if (y.ok && (y.value == null || looksLikeSchema(y.value))) {
-		return { ...parseSchema(y.value, fields), legacy: false };
-	}
-	const lines = source.split("\n").filter((l) => l.trim() !== "");
-	const yamlish = lines.some((l) => /^\s*(-\s|\w+:\s*$|\w+:\s)/.test(l) && !/^\s*(title|toolbar|show|hide|new)\s*:/i.test(l));
-	if (!y.ok && yamlish) {
-		return {
-			query: { filters: [], sort: [], group: null, search: "", limit: null },
-			options: { title: null, toolbar: false, showLinked: false },
-			errors: [`YAML error: ${y.error}`],
-			legacy: false,
-		};
-	}
-	const old = parseQuery(source, fields);
-	return {
-		query: old.query,
-		options: {
-			title: old.options.title || null,
-			toolbar: truthy(old.options.toolbar, false),
-			showLinked: /linked/i.test(old.options.show ?? ""),
-		},
-		errors: old.errors,
-		legacy: true,
-	};
 }
 
 export function convertBlocksInText<T>(

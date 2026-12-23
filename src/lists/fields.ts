@@ -36,7 +36,7 @@ export function taskFields(tasks: TaskNoteService): FieldDef<TaskSnapshot>[] {
 			? "Open"
 			: tasks.variants().find((v) => v.character === c)?.name || c;
 	const isClosed = (t: TaskSnapshot) => {
-		const c = tasks.charOf(t.frontmatter);
+		const c = tasks.charOfTask(t);
 		return tasks.variants().find((v) => v.character === c)?.completed ?? false;
 	};
 	const project = (t: TaskSnapshot): TFile | null =>
@@ -57,9 +57,9 @@ export function taskFields(tasks: TaskNoteService): FieldDef<TaskSnapshot>[] {
 			label: "Status",
 			icon: "circle-dot",
 			type: "text",
-			get: (t) => tasks.charOf(t.frontmatter) || " ",
+			get: (t) => tasks.charOfTask(t) || " ",
 			values: (t) => {
-				const c = tasks.charOf(t.frontmatter);
+				const c = tasks.charOfTask(t);
 				return [str(t.frontmatter.status) || "open", variantName(c), c || " "];
 			},
 			rank: charRank,

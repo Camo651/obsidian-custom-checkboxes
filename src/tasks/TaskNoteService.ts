@@ -34,7 +34,7 @@ import {
 	withChar,
 	withTaskLink,
 } from "./taskLine";
-import { isRecurring, lineChar, parseSeries } from "./recurrence";
+import { type TaskInstance, isRecurring, lineChar, parseSeries } from "./recurrence";
 
 type Listener = () => void;
 
@@ -54,6 +54,7 @@ export interface TaskSnapshot {
 	id: string;
 	file: TFile;
 	frontmatter: Record<string, unknown>;
+	instance?: TaskInstance;
 }
 
 export interface TaskRef {
@@ -352,6 +353,24 @@ export class TaskNoteService {
 			if (t) out.push(t);
 		}
 		return out;
+	}
+
+	tasksForList(day: string | null): TaskSnapshot[] {
+		const out: TaskSnapshot[] = [];
+		for (const t of this.allTasks()) {
+			const row = this.recurrence.listRow(t, day);
+			if (row) out.push(row);
+		}
+		return out;
+	}
+
+	charOfTask(t: TaskSnapshot): string {
+		return t.instance ? t.instance.char : this.charOf(t.frontmatter);
+	}
+
+	async setTaskChar(t: TaskSnapshot, char: string): Promise<void> {
+		if (t.instance?.planned) return;
+		await this.setStatusChar(t.id, char, null, t.instance?.occurrence ?? null);
 	}
 
 	variants() {
@@ -748,10 +767,11 @@ export class TaskNoteService {
 		id: string,
 		char: string,
 		date: string | null = null,
+		occurrence: string | null = null,
 	): Promise<void> {
 		await this.logWork(id, char);
 		if (this.recurrence.isRecurring(id)) {
-			await this.recurrence.setInstanceChar(id, char, date);
+			await this.recurrence.setInstanceChar(id, char, date, occurrence);
 			return;
 		}
 		const found = await this.findSource(id);

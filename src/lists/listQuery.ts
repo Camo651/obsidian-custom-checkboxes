@@ -163,6 +163,15 @@ export function resolveDate(value: string, ctx: QueryContext): string | null {
 	return m ? m[1] : null;
 }
 
+export function queryDay(query: ListQuery, ctx: QueryContext): string | null {
+	for (const f of query.filters) {
+		if (f.field !== "scheduled" || f.op !== "on") continue;
+		const day = resolveDate(f.value, ctx);
+		if (day) return day;
+	}
+	return null;
+}
+
 function norm(v: string): string {
 	return v.trim().toLowerCase().replace(/^\[\[|\]\]$/g, "").replace(/[-_]/g, " ");
 }
