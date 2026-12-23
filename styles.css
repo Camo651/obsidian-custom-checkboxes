@@ -215,6 +215,34 @@
   color: var(--text-faint);
 }
 
+.ccb-task-body.is-editable {
+  cursor: text;
+  border-radius: 6px;
+  margin: 0 -6px;
+  padding: 2px 6px;
+  min-height: 2em;
+}
+
+.ccb-task-body.is-editable:hover {
+  background: var(--background-modifier-hover);
+}
+
+.ccb-task-body-input {
+  display: block;
+  width: calc(100% + 12px);
+  margin: 0 -6px;
+  min-height: 6em;
+  padding: 4px 6px;
+  resize: none;
+  overflow: hidden;
+  font-family: var(--font-text);
+  font-size: var(--font-text-size);
+  line-height: var(--line-height-normal);
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border-focus);
+  border-radius: 6px;
+}
+
 .ccb-task-inline {
   display: inline-flex;
   flex-wrap: wrap;
@@ -1382,4 +1410,62 @@ body.ccb-shift .cm-line.ccb-plain-task .ccb-checkbox:hover {
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
+}
+
+.ccb-task-panel .ccb-project-props {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ccb-task-panel .ccb-project-prop {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ccb-task-panel .ccb-project-prop-label {
+  min-height: 0;
+  gap: 4px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-faint);
+  opacity: 0.85;
+}
+
+.ccb-task-panel .ccb-project-prop-label .svg-icon {
+  width: 11px;
+  height: 11px;
+}
+
+.ccb-task-panel .ccb-project-prop-value {
+  min-height: 26px;
+  width: 100%;
+  font-size: var(--font-ui-medium);
+}
+
+.ccb-task-panel .ccb-project-prop-value > .ccb-task-inline,
+.ccb-task-panel .ccb-project-prop-value > .ccb-task-stack {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+}
+
+.ccb-task-panel .ccb-project-prop-value .ccb-edit-btn {
+  margin-left: auto;
+  color: var(--text-muted);
+}
+
+.ccb-task-panel .ccb-project-prop-value .ccb-task-ref {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ccb-task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: var(--size-4-2);
+  margin-top: var(--size-4-2);
+  border-top: 1px solid var(--background-modifier-border);
 }

@@ -157,3 +157,36 @@ export class NameModal extends Modal {
 		this.contentEl.empty();
 	}
 }
+
+export class ConfirmModal extends Modal {
+	constructor(
+		app: App,
+		private heading: string,
+		private message: string,
+		private confirmLabel: string,
+		private onConfirm: () => void,
+	) {
+		super(app);
+	}
+
+	onOpen(): void {
+		this.titleEl.setText(this.heading);
+		this.contentEl.createEl("p", { text: this.message });
+		const row = this.contentEl.createDiv({ cls: "modal-button-container" });
+		const ok = row.createEl("button", {
+			text: this.confirmLabel,
+			cls: "mod-warning",
+		});
+		const cancel = row.createEl("button", { text: "Cancel" });
+		ok.addEventListener("click", () => {
+			this.close();
+			this.onConfirm();
+		});
+		cancel.addEventListener("click", () => this.close());
+		window.setTimeout(() => cancel.focus(), 0);
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
+	}
+}

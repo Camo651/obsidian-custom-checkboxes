@@ -25,7 +25,11 @@ import {
 } from "../../tasks/TaskNoteService";
 import { ProjectChip } from "./ProjectChip";
 import { Icon, Prop } from "./Props";
-import { ProjectPickerModal, TaskPickerModal } from "../../obsidian/pickers";
+import {
+	ConfirmModal,
+	ProjectPickerModal,
+	TaskPickerModal,
+} from "../../obsidian/pickers";
 import { RecurrenceModal } from "../../obsidian/recurrenceModal";
 import {
 	describeMode,
@@ -311,12 +315,28 @@ function NoteBody({
 	const app = useApp();
 	const tasks = useTaskNotes();
 	const ref = useRef<HTMLDivElement | null>(null);
+	const area = useRef<HTMLTextAreaElement | null>(null);
+	const timer = useRef<number | null>(null);
+	const saved = useRef("");
 	const [isEmpty, setEmpty] = useState(true);
+	const [editing, setEditing] = useState(false);
+	const [draft, setDraft] = useState("");
+	const [tick, setTick] = useState(0);
+
 	useEffect(() => {
+		const evt = app.vault.on("modify", (f) => {
+			if (f.path === file.path) setTick((t) => t + 1);
+		});
+		return () => app.vault.offref(evt);
+	}, [app, file]);
+
+	useEffect(() => {
+		if (editing) return;
 		let cancelled = false;
 		void tasks.readFileBody(file).then((body) => {
 			const el = ref.current;
 			if (cancelled || !el) return;
+			saved.current = body;
 			el.empty();
 			setEmpty(!body);
 			if (body) {
@@ -326,9 +346,81 @@ function NoteBody({
 		return () => {
 			cancelled = true;
 		};
-	}, [file, version, app, tasks, component]);
+	}, [file, version, app, tasks, component, editing, tick]);
+
+	useLayoutEffect(() => {
+		const el = area.current;
+		if (!el) return;
+		el.style.height = "auto";
+		el.style.height = `${el.scrollHeight}px`;
+	}, [draft, editing]);
+
+	useEffect(
+		() => () => {
+			if (timer.current != null) window.clearTimeout(timer.current);
+		},
+		[],
+	);
+
+	const save = (text: string) => {
+		if (timer.current != null) {
+			window.clearTimeout(timer.current);
+			timer.current = null;
+		}
+		if (text === saved.current) return;
+		saved.current = text;
+		void tasks.writeFileBody(file, text);
+	};
+
+	const startEditing = async () => {
+		const body = await tasks.readFileBody(file);
+		saved.current = body;
+		setDraft(body);
+		setEditing(true);
+	};
+
+	if (editing) {
+		return (
+			<div className="ccb-task-body is-editing">
+				<textarea
+					ref={area}
+					className="ccb-task-body-input"
+					autoFocus
+					spellCheck
+					value={draft}
+					placeholder="Write notes for this task"
+					onChange={(e) => {
+						const text = e.target.value;
+						setDraft(text);
+						if (timer.current != null) window.clearTimeout(timer.current);
+						timer.current = window.setTimeout(() => save(text), 800);
+					}}
+					onBlur={() => {
+						save(draft);
+						setEditing(false);
+					}}
+					onKeyDown={(e) => {
+						if (
+							e.key === "Escape" ||
+							(e.key === "Enter" && (e.metaKey || e.ctrlKey))
+						) {
+							e.preventDefault();
+							(e.target as HTMLTextAreaElement).blur();
+						}
+					}}
+				/>
+			</div>
+		);
+	}
+
 	return (
-		<div className="ccb-task-body">
+		<div
+			className="ccb-task-body is-editable"
+			onClick={(e) => {
+				if ((e.target as Element).closest("a, input, button, .ccb-task-pill, .ccb-linked-pill, .ccb-project-pill")) return;
+				void startEditing();
+			}}
+		>
 			<div ref={ref} className="markdown-rendered" />
 			{isEmpty && <div className="ccb-task-empty">{empty}</div>}
 		</div>
@@ -737,6 +829,7 @@ function TaskView({
 }) {
 	const app = useApp();
 	const tasks = useTaskNotes();
+	const panel = useTaskPanel();
 	const id = snap.id;
 	const fm = snap.frontmatter;
 	const path = snap.file.path;
@@ -767,8 +860,28 @@ function TaskView({
 				file={snap.file}
 				component={component}
 				version={fm}
-				empty="Nothing yet. Indent lines under the task in your note to add details and subtasks."
+				empty="No notes yet. Click to write some."
 			/>
+			<div className="ccb-task-actions">
+				<button
+					className="mod-warning ccb-task-delete"
+					onClick={() =>
+						new ConfirmModal(
+							app,
+							"Delete task?",
+							`"${plainTitle(asString(fm.title) || snap.file.basename)}" will be moved to the trash. Lines that showed it become plain checkboxes.`,
+							"Delete",
+							() => {
+								void tasks.deleteTask(id).then((ok) => {
+									if (ok && panel.getCurrent()?.id === id) panel.set(null);
+								});
+							},
+						).open()
+					}
+				>
+					Delete task
+				</button>
+			</div>
 		</div>
 	);
 }

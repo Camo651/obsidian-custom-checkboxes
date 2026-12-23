@@ -1,6 +1,7 @@
 import {
 	type App,
 	type CachedMetadata,
+	getLinkpath,
 	MarkdownView,
 	normalizePath,
 	TAbstractFile,
@@ -18,6 +19,7 @@ import {
 	makeTaskId,
 	normalizeBody,
 	parseTaskLine,
+	plainTitle,
 	setTaskLinkResolver,
 	setTaskStatusResolver,
 	setTaskTitleResolver,
@@ -853,6 +855,93 @@ export class TaskNoteService {
 		const content = await this.app.vault.cachedRead(file);
 		const cache = this.app.metadataCache.getFileCache(file);
 		return normalizeBody(splitNote(content, cache).body);
+	}
+
+	async writeFileBody(file: TFile, body: string): Promise<void> {
+		const next = normalizeBody(body);
+		const cache = this.app.metadataCache.getFileCache(file);
+		this.selfWrites.add(file.path);
+		await this.app.vault.process(file, (content) => {
+			const { head } = splitNote(content, cache);
+			if (normalizeBody(splitNote(content, cache).body) === next) return content;
+			if (!head) return next ? `${next}\n` : "";
+			return next ? `${head}\n\n${next}\n` : `${head}\n`;
+		});
+	}
+
+	async deleteTask(id: string): Promise<boolean> {
+		const note = this.byId.get(id);
+		if (!note) return false;
+		const fm = this.app.metadataCache.getFileCache(note)?.frontmatter ?? {};
+		const title = plainTitle(this.titleForId(id)) || note.basename;
+		const char = this.charOf(fm) || " ";
+		const links = this.app.metadataCache.resolvedLinks;
+		const sources: TFile[] = [];
+		for (const [path, targets] of Object.entries(links)) {
+			if (path === note.path || !targets[note.path]) continue;
+			const f = this.app.vault.getAbstractFileByPath(path);
+			if (f instanceof TFile && f.extension === "md") sources.push(f);
+		}
+		for (const file of sources) {
+			const cache = this.app.metadataCache.getFileCache(file);
+			const hits = (cache?.links ?? [])
+				.filter(
+					(l) =>
+						this.app.metadataCache.getFirstLinkpathDest(
+							getLinkpath(l.link),
+							file.path,
+						) === note,
+				)
+				.sort((a, b) => b.position.start.offset - a.position.start.offset);
+			if (hits.length) {
+				this.selfWrites.add(file.path);
+				await this.app.vault.process(file, (content) => {
+					let text = content;
+					const taskLines = new Set<number>();
+					const lines = text.split("\n");
+					for (const hit of hits) {
+						const line = hit.position.start.line;
+						const parsed = parseTaskLine(lines[line] ?? "");
+						if (parsed?.id === id && parsed.link) taskLines.add(line);
+					}
+					for (const hit of hits) {
+						if (taskLines.has(hit.position.start.line)) continue;
+						const { start, end } = hit.position;
+						if (text.slice(start.offset, end.offset) !== hit.original) continue;
+						const label =
+							hit.displayText && hit.displayText !== hit.link
+								? hit.displayText
+								: title;
+						text = text.slice(0, start.offset) + label + text.slice(end.offset);
+					}
+					const out = text.split("\n");
+					for (const line of taskLines) {
+						const m = /^(\s*[-*+]\s+)/.exec(out[line] ?? "");
+						if (m) out[line] = `${m[1]}[${char}] ${title}`;
+					}
+					return out.join("\n");
+				});
+			}
+			if (this.isTaskNotePath(file.path)) {
+				const front = this.app.metadataCache.getFileCache(file)?.frontmatter;
+				const parentHit = this.resolveLink(front?.parent, file.path) === note;
+				const blockers = asList(front?.blockedBy);
+				const kept = blockers.filter(
+					(l) => this.resolveLink(l, file.path) !== note,
+				);
+				if (parentHit || kept.length !== blockers.length) {
+					this.selfWrites.add(file.path);
+					await this.app.fileManager.processFrontMatter(file, (f) => {
+						if (parentHit) delete f.parent;
+						if (kept.length !== blockers.length) f.blockedBy = kept;
+					});
+				}
+			}
+		}
+		await this.app.fileManager.trashFile(note);
+		this.byId.delete(id);
+		this.notify();
+		return true;
 	}
 
 	dailyNoteSettings(): { folder: string; format: string; template: string } {
