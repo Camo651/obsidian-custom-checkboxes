@@ -79,6 +79,20 @@ export function buildTypingWatcher(history: HistoryService) {
 		);
 		if (!typed) return;
 		const path = update.state.field(editorInfoField, false)?.file?.path;
-		if (path) history.noteTyped(path);
+		if (!path) return;
+		const doc = update.startState.doc;
+		let end = 0;
+		if (/^---\s*$/.test(doc.line(1).text)) {
+			for (let n = 2; n <= doc.lines; n++) {
+				if (!/^---\s*$/.test(doc.line(n).text)) continue;
+				end = doc.line(n).to;
+				break;
+			}
+		}
+		let inProperties = false;
+		update.changes.iterChangedRanges((from) => {
+			if (from <= end) inProperties = true;
+		});
+		history.noteTyped(path, inProperties);
 	});
 }

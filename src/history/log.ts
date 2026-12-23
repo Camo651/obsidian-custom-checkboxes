@@ -23,6 +23,7 @@ export interface HistoryEvent {
 	of?: string;
 	text?: string;
 	reason?: string;
+	claimed?: string;
 }
 
 export type Change = Pick<HistoryEvent, "do" | "field" | "from" | "to" | "value">;
@@ -56,6 +57,8 @@ interface Layout {
 	openHead: boolean;
 }
 
+export const AGENT = "agent";
+const STAMPED = new Set(["user", "plugin", "outside"]);
 const KINDS = new Set<string>(["start", "set", "add", "remove", "comment", "resolve", "reopen"]);
 const FENCE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const OPEN_RE = /^(`{3,}|~{3,})history\s*$/;
@@ -282,7 +285,7 @@ function readEvent(raw: unknown): HistoryEvent | null {
 	if (["start", "set", "add", "remove"].includes(e.do) && typeof e.field !== "string") return null;
 	if (e.do === "comment" && typeof e.text !== "string") return null;
 	if ((e.do === "resolve" || e.do === "reopen") && e.of == null) return null;
-	return {
+	const event = {
 		...e,
 		at,
 		id: String(e.id),
@@ -291,6 +294,8 @@ function readEvent(raw: unknown): HistoryEvent | null {
 		...(e.reason != null ? { reason: String(e.reason) } : {}),
 		...(e.auto != null ? { auto: String(e.auto) } : {}),
 	} as HistoryEvent;
+	if (STAMPED.has(event.by) && String(e.seal ?? "") === sealOf(event)) return event;
+	return { ...event, by: AGENT, claimed: event.by };
 }
 
 function isHeaderLine(line: string): boolean {
@@ -337,12 +342,20 @@ function writeValue(value: unknown): string {
 	);
 }
 
-export function formatEvent(e: HistoryEvent): string {
+function eventFields(e: HistoryEvent): string {
 	const parts: string[] = [];
 	for (const key of KEYS) {
 		if (e[key] !== undefined) parts.push(`${key}: ${writeValue(e[key])}`);
 	}
-	return `  - {${parts.join(", ")}}`;
+	return parts.join(", ");
+}
+
+function sealOf(e: HistoryEvent): string {
+	return "s" + stableEventId("ccb-seal-1", eventFields(e)).slice(1);
+}
+
+export function formatEvent(e: HistoryEvent): string {
+	return `  - {${eventFields(e)}, seal: ${sealOf(e)}}`;
 }
 
 export function formatBlock(events: HistoryEvent[]): string {
@@ -469,7 +482,7 @@ export function recordChanges(content: string, input: RecordInput): string | nul
 	const out: HistoryEvent[] = [];
 	if (fresh) {
 		const first = Math.min(input.at, ...(input.queued ?? []).map((q) => q.at));
-		out.push(...startEvents(input.before ?? props, first - 1, input.queued?.[0]?.by ?? input.by));
+		out.push(...startEvents(input.before ?? props, first - 1, "plugin"));
 	}
 	const starts = out.length;
 	const known = [...log.events, ...out];

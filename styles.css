@@ -3082,6 +3082,13 @@ body .modal-container.ccb-drawer.has-keyboard .modal.ccb-new-task-modal {
   overflow-wrap: anywhere;
 }
 
+.ccb-history-author {
+  flex: none;
+  margin-left: auto;
+  font-size: 10px;
+  opacity: 0.75;
+}
+
 .ccb-history-value {
   color: var(--text-muted);
 }
@@ -3115,8 +3122,7 @@ body .modal-container.ccb-drawer.has-keyboard .modal.ccb-new-task-modal {
 .ccb-history-comment-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   font-size: 11px;
 }
 

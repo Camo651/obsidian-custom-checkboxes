@@ -71,6 +71,7 @@ export class HistoryService {
 	private pending = new Map<string, Pending>();
 	private known = new Map<string, Record<string, unknown> | null>();
 	private typed = new Map<string, number>();
+	private typedProps = new Map<string, number>();
 	private renames: Rename[] = [];
 	private running: Promise<void> = Promise.resolve();
 	private ready = false;
@@ -97,8 +98,9 @@ export class HistoryService {
 		return "\n" + formatBlock(startEvents(toProps(front, name), Date.now(), "user")) + "\n";
 	}
 
-	noteTyped(path: string): void {
+	noteTyped(path: string, inProperties: boolean): void {
 		this.typed.set(path, Date.now());
+		if (inProperties) this.typedProps.set(path, Date.now());
 	}
 
 	typedRecently(path: string): boolean {
@@ -170,7 +172,7 @@ export class HistoryService {
 		if (!had || !this.recording) return;
 		const before = toProps(prev, file.basename);
 		if (!diffProps(before, toProps(front, file.basename)).length) return;
-		const typed = this.typedRecently(file.path);
+		const typed = Date.now() - (this.typedProps.get(file.path) ?? 0) < TYPED_WINDOW;
 		const waiting = this.pending.get(file.path);
 		if (waiting?.queued.length) return;
 		const renamed = this.renames.length > 0;
@@ -188,7 +190,7 @@ export class HistoryService {
 		const now = Date.now();
 		this.renames = this.renames.filter((r) => now - r.at < RENAME_WINDOW);
 		this.renames.push({ names: new Set([oldPath, noExt, noExt.split("/").pop() ?? noExt]), file, at: now });
-		for (const map of [this.known, this.typed, this.drafts, this.pending] as Map<string, unknown>[]) {
+		for (const map of [this.known, this.typed, this.typedProps, this.drafts, this.pending] as Map<string, unknown>[]) {
 			if (!map.has(oldPath)) continue;
 			map.set(file.path, map.get(oldPath));
 			map.delete(oldPath);

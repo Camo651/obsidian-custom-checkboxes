@@ -9,10 +9,11 @@ import { useSettings } from "../hooks/useSettings";
 import { Icon } from "./Props";
 
 const PAGE = 20;
-const WHO: Record<string, string> = {
-	cambot: "Cambot",
-	plugin: "automatic",
-	outside: "outside Obsidian",
+const WHO: Record<string, [string, string]> = {
+	user: ["You", "Made by you in Obsidian"],
+	plugin: ["Auto", "Made by the plugin by itself"],
+	outside: ["Agent", "Made outside Obsidian"],
+	agent: ["Agent", "Written outside Obsidian"],
 };
 
 type Row =
@@ -30,8 +31,13 @@ function timeText(at: number): string {
 	return new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
-function who(by: string): string {
-	return by === "user" || !by ? "" : WHO[by] ?? by;
+function Author({ by }: { by: string }) {
+	const [name, detail] = WHO[by] ?? [];
+	return name ? (
+		<span className="ccb-history-author" title={detail}>
+			{name}
+		</span>
+	) : null;
 }
 
 function itemText(item: TimelineItem): string {
@@ -48,7 +54,6 @@ function toRows(entries: TimelineEntry[], comments: TimelineComment[]): Row[] {
 
 function EventRow({ row, day, linked }: { row: Extract<Row, { kind: "event" }>; day: string; linked: boolean }) {
 	const { item } = row;
-	const by = who(row.by);
 	const exact = row.key.startsWith("missed-") ? new Date(row.at).toLocaleDateString() : new Date(row.at).toLocaleString();
 	return (
 		<li className={"ccb-history-event" + (linked ? " is-linked" : "")} title={exact}>
@@ -58,8 +63,8 @@ function EventRow({ row, day, linked }: { row: Extract<Row, { kind: "event" }>; 
 				{item.text}
 				{item.value && <span className="ccb-history-value"> {item.value}</span>}
 				{item.reason && <span className="ccb-history-aside"> · {item.reason}</span>}
-				{by && <span className="ccb-history-aside"> · {by}</span>}
 			</span>
+			<Author by={row.by} />
 		</li>
 	);
 }
@@ -90,13 +95,13 @@ function CommentCard({
 	const { history } = useTaskNotes();
 	const [open, setOpen] = useState(false);
 	const resolved = comment.resolvedAt != null;
-	const by = who(comment.by);
 	if (resolved && !open) {
 		return (
 			<li className="ccb-history-comment is-resolved">
 				<button className="ccb-history-resolved" onClick={() => setOpen(true)} aria-expanded={false}>
 					<Icon name="check" />
 					<span className="ccb-history-resolved-text">{comment.text.split("\n")[0]}</span>
+					<Author by={comment.by} />
 				</button>
 			</li>
 		);
@@ -109,9 +114,9 @@ function CommentCard({
 		<li className="ccb-history-comment">
 			<div className="ccb-history-comment-head">
 				<span title={new Date(comment.at).toLocaleString()}>
-					{by ? `${by} · ` : ""}
 					{dayText(comment.at, now)}, {timeText(comment.at)}
 				</span>
+				<Author by={comment.by} />
 				<span className="ccb-history-comment-actions">
 					{resolved && (
 						<button className="clickable-icon" aria-label="Collapse" onClick={() => setOpen(false)}>

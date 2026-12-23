@@ -175,7 +175,7 @@ export default class CustomCheckboxesPlugin extends Plugin {
 			const target = ev.target as HTMLElement | null;
 			if (!target?.closest?.(".metadata-container")) return;
 			const file = this.app.workspace.getActiveFile();
-			if (file) tasks.history.noteTyped(file.path);
+			if (file) tasks.history.noteTyped(file.path, true);
 		};
 		for (const type of ["pointerdown", "keydown"] as const) {
 			this.registerDomEvent(document, type, onPropertyEdit, { capture: true });

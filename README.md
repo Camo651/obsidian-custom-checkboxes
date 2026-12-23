@@ -57,9 +57,11 @@ Every checkbox task can have its own note, in the style of TaskNotes, while the 
   ```yaml
   version: 1
   events:
-    - {at: 2026-12-23T14:02:11.482Z, id: h8f2c1a7qk, by: user, do: set, field: scheduled, from: 2026-12-23, to: 2026-12-26}
-    - {at: 2026-12-23T14:05:40.120Z, id: h41d07bx2m, by: user, do: comment, text: "Waiting on a part"}
+    - {at: 2026-12-23T14:02:11.482Z, id: h8f2c1a7qk, by: user, do: set, field: scheduled, from: 2026-12-23, to: 2026-12-26, seal: s1kq8x2z}
+    - {at: 2026-12-23T14:05:40.120Z, id: h41d07bx2m, by: user, do: comment, text: "Waiting on a part", seal: s9f3m0ap}
   ```
+
+  Each event and comment shows its author in tiny text: **You**, **Agent** or **Auto**. The plugin decides this, not the writer. It adds a `seal`, a check value over the whole line, to every line it writes, and `by` only counts when the seal matches. A line written any other way, or edited afterwards, shows as Agent whatever its `by` says. Scripts and agents should leave `seal` out. The seal catches mistakes, not deliberate forgery: the code that makes it is public.
 
   Every line has an ID, and a line that appears twice is drawn once, so after a sync conflict it's safe to keep both sides.
 - **Day timeline** — run "Open day timeline" to open it in the right sidebar; nothing is added to your notes. It follows the daily note you have open (or today), with arrows to step through days. The day's open tasks flow into the free time between your day's start and end (Settings › Timeline day, 9am to 6pm by default) in the order of the day's list, using their estimates. A task without an estimate is not placed on the timeline (it could take anything); it waits under "Needs an estimate" at the top, with 15m to 4h buttons to set one in a tap. A task that hits a calendar event splits around it ("1 of 2"), gaps under 15 minutes are left free, and whatever doesn't fit by the end of the day is listed under "Doesn't fit this day". On today the plan starts from now, with a red line for the current time, and reflows every 30 seconds and whenever a task changes. Calendar events come from connected calendars (not available yet), so for now the whole day counts as free. Click a block to open the task in the sidebar; click its box to change its status.
