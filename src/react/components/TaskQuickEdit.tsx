@@ -6,6 +6,18 @@ import type { TaskSnapshot } from "../../tasks/TaskNoteService";
 import { plainTitle } from "../../tasks/taskLine";
 import { CheckboxIcon } from "./CheckboxIcon";
 import { DatePicker, isPast } from "./DatePicker";
+import { isoDay } from "../../lists/listQuery";
+
+function shortcutDays(): { label: string; day: string }[] {
+	const t = new Date();
+	const at = (n: number) => isoDay(new Date(t.getFullYear(), t.getMonth(), t.getDate() + n));
+	const toMonday = ((8 - t.getDay()) % 7) || 7;
+	return [
+		{ label: "Today", day: at(0) },
+		{ label: "Tomorrow", day: at(1) },
+		{ label: "Next week", day: at(toMonday) },
+	];
+}
 import { ProjectIcon } from "./ProjectChip";
 import { Icon } from "./Props";
 import { asString } from "./TaskPanel";
@@ -171,11 +183,26 @@ export function TaskQuickEdit({
 				{row(
 					"calendar",
 					"Scheduled",
-					<DatePicker
-						value={scheduled}
-						placeholder="Pick a day"
-						onChange={(d) => void tasks.setScheduled(id, d)}
-					/>,
+					<span className="ccb-quick-schedule">
+						<DatePicker
+							value={scheduled}
+							placeholder="Pick a day"
+							onChange={(d) => void tasks.setScheduled(id, d)}
+						/>
+						<span className="ccb-quick-shortcuts">
+							{shortcutDays()
+								.filter((s) => s.day !== scheduled)
+								.map((s) => (
+									<span
+										key={s.label}
+										className="ccb-quick-shortcut"
+										onClick={() => void tasks.setScheduled(id, s.day)}
+									>
+										{s.label}
+									</span>
+								))}
+						</span>
+					</span>,
 				)}
 				{row(
 					"hourglass",
