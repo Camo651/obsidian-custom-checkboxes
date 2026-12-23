@@ -1,3 +1,4 @@
+import { plainTitle } from "../../tasks/taskLine";
 import { useMemo, useState } from "react";
 import type { TFile } from "obsidian";
 import { useApp, useServices, useTaskNotes, useTaskPanel } from "../contexts";
@@ -18,6 +19,7 @@ import { ListView } from "./ListView";
 import { type OpenProject, ProjectRowBody } from "./ProjectTree";
 import { NameModal } from "../../obsidian/pickers";
 import { NewTaskModal } from "../../obsidian/newTaskModal";
+import { type QuickEditAt, TaskQuickEdit, useQuickEditTrigger } from "./TaskQuickEdit";
 
 export function TaskListRow({
 	snap,
@@ -41,10 +43,19 @@ export function TaskListRow({
 	const project = showProject
 		? tasks.resolveProject(fm.project, snap.file.path)
 		: null;
+	const parent = tasks.parentTaskOf(id);
+	const [quick, setQuick] = useState<QuickEditAt | null>(null);
+	const hold = useQuickEditTrigger(setQuick);
+	const parentTitle = parent ? plainTitle(parent.title) || parent.file.basename : null;
 	return (
 		<div
-			className={"ccb-list-task" + (closed ? " is-closed" : "")}
+			className={"ccb-list-task" + (closed ? " is-closed" : "") + (quick ? " is-editing" : "")}
+			{...hold.handlers}
 			onClick={(ev) => {
+				if (hold.fired.current) {
+					hold.fired.current = false;
+					return;
+				}
 				if ((ev.target as Element).closest(".ccb-status-icon, .ccb-list-task-project")) return;
 				if (ev.metaKey || ev.ctrlKey) {
 					void app.workspace.getLeaf("tab").openFile(snap.file);
@@ -53,11 +64,19 @@ export function TaskListRow({
 				panel.show(id);
 			}}
 			onDoubleClick={(ev) => {
-				if ((ev.target as Element).closest(".ccb-status-icon")) return;
+				if (quick || (ev.target as Element).closest(".ccb-status-icon")) return;
 				void app.workspace.getLeaf(false).openFile(snap.file);
 			}}
 		>
 			<StatusIcon char={char} onPick={(c) => void tasks.setStatusChar(id, c)} />
+			<div className="ccb-list-task-main">
+			{parentTitle && (
+				<span className="ccb-list-task-parent" title={`Subtask of ${parentTitle}`}>
+					<Icon name="corner-left-up" />
+					<span className="ccb-list-task-parent-name">{parentTitle}</span>
+				</span>
+			)}
+			<div className="ccb-list-task-line">
 			<span className="ccb-list-task-title">{taskTitle(tasks, snap)}</span>
 			<span className="ccb-list-task-metas">
 			{project && (
@@ -85,6 +104,9 @@ export function TaskListRow({
 				</span>
 			)}
 			</span>
+			</div>
+			</div>
+			{quick && <TaskQuickEdit snap={snap} at={quick} onClose={() => setQuick(null)} />}
 		</div>
 	);
 }
