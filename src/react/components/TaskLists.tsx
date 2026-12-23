@@ -160,7 +160,7 @@ export function TaskList({
 			New task
 		</button>
 	) : null;
-	return (
+	const list = (
 		<ListView
 			items={items}
 			fields={fields}
@@ -174,13 +174,28 @@ export function TaskList({
 			toolbar={toolbar}
 			compact={compact}
 			actions={newButton}
-			empty={
-				<>
-					No tasks match.
-					{!toolbar && newButton}
-				</>
-			}
+			empty="No tasks match."
 		/>
+	);
+	if (toolbar || !newTask) return list;
+	return (
+		<>
+			{list}
+			<div
+				className="ccb-list-add"
+				onClick={() =>
+					new NewTaskModal(
+						services.app,
+						services,
+						{ project: newTask.project ?? null, scheduled: newTask.scheduled ?? null },
+						title ?? "New task",
+					).open()
+				}
+			>
+				<Icon name="plus" />
+				New task
+			</div>
+		</>
 	);
 }
 

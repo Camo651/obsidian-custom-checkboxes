@@ -40,11 +40,11 @@ const PROJECT_WEIGHT: Record<string, [number, string]> = {
 export const RANKING_RULES = [
 	"Overdue deadline: +100, plus 2 a day late (up to +40)",
 	"Deadline within 7 days: +60, minus 6 a day left",
-	"Scheduled today: +40. Scheduled earlier and still open: +30. Scheduled later: -10 a day (up to -50)",
+	"Scheduled today: +40. Slipped in the last week: +30, last two weeks: +15, older: nothing. Scheduled later: -10 a day (up to -50)",
 	"In progress +35, important +30, waiting in review -20, unsure -10, deprioritized -30",
 	"Project active +10, planned -10, idea -20, paused -25, finished -40",
 	"Unblocks other open tasks: +8 each (up to +24)",
-	"Age: +1 a week since created (up to +10)",
+	"Added in the last week: +5",
 	"Left out: done, cancelled, suggested, someday, blocked, and not startable yet",
 ];
 
@@ -81,12 +81,15 @@ export function rankTasks(tasks: TaskNoteService, today = isoDay(new Date())): R
 			if (d === 0) {
 				score += 40;
 				reasons.push("Scheduled today");
-			} else if (d < 0) {
-				score += 30;
-				reasons.push("Scheduled earlier");
-			} else {
+			} else if (d > 0) {
 				score -= Math.min(50, d * 10);
 				reasons.push(`Scheduled in ${d}d`);
+			} else if (d >= -7) {
+				score += 30;
+				reasons.push(`Slipped ${-d}d`);
+			} else if (d >= -14) {
+				score += 15;
+				reasons.push(`Slipped ${-d}d`);
 			}
 		}
 		const sw = STATUS_WEIGHT[c];
@@ -111,7 +114,10 @@ export function rankTasks(tasks: TaskNoteService, today = isoDay(new Date())): R
 			reasons.push(`Unblocks ${unblocks}`);
 		}
 		const created = day(fm.dateCreated);
-		if (created) score += Math.min(10, Math.floor(daysBetween(created, today) / 7));
+		if (created && daysBetween(created, today) <= 7) {
+			score += 5;
+			reasons.push("New this week");
+		}
 		out.push({ task: t, score, reasons });
 	}
 	out.sort(

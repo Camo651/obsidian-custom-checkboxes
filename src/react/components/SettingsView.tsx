@@ -164,6 +164,18 @@ export function SettingsView() {
 			</SettingItem>
 
 			<SettingItem
+				name="Homepage in new tabs"
+				desc="Show the homepage (in progress, today, next best tasks and suggestions to review) instead of Obsidian's empty new tab."
+			>
+				<Toggle
+					checked={settings.homepageInNewTabs}
+					onChange={(v) =>
+						update((s) => ({ ...s, homepageInNewTabs: v }))
+					}
+				/>
+			</SettingItem>
+
+			<SettingItem
 				name="Make every checkbox a task note"
 				desc="Turn every new checkbox into a task note when you move off its line. When off, checkboxes stay plain until you use the button at the end of the line, the Make this line a task note hotkey, or shift-click the checkbox."
 			>

@@ -148,7 +148,7 @@ export function Home({
 				if (closed.has(c) || c === "/" || c === "+") return false;
 				const s = day(t.frontmatter.scheduled);
 				const due = day(t.frontmatter.completeBy) || day(t.frontmatter.due);
-				return (s !== "" && s <= today) || (due !== "" && due <= today);
+				return s === today || (due !== "" && due <= today);
 			})
 			.sort((a, b) =>
 				day(a.frontmatter.scheduled).localeCompare(day(b.frontmatter.scheduled)),

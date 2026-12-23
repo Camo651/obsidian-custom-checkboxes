@@ -102,6 +102,10 @@ export class SettingsStore {
 			statusSortOrder:
 				readString(obj.statusSortOrder) ||
 				DEFAULT_SETTINGS.statusSortOrder,
+			homepageInNewTabs: readBoolean(
+				obj.homepageInNewTabs,
+				DEFAULT_SETTINGS.homepageInNewTabs,
+			),
 		};
 		return new SettingsStore(merged, persist, debounceMs);
 	}

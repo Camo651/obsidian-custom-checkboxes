@@ -95,9 +95,14 @@ export function WeeklyReview() {
 		const char = (t: TaskSnapshot) => tasks.charOf(t.frontmatter);
 		const day = (v: unknown) => asString(v).slice(0, 10);
 		const inWeek = (d: string) => d !== "" && d >= from && d <= to;
-		const now = Date.now();
-		const ref = offset === 0 ? now : end.getTime() + DAY;
-		const idle = (t: TaskSnapshot) => (ref - t.file.stat.mtime) / DAY;
+		const refDay = offset === 0 ? isoDay(new Date()) : isoDay(new Date(end.getTime() + DAY));
+		const ago = (d: string) =>
+			d ? (new Date(refDay).getTime() - new Date(d).getTime()) / DAY : Infinity;
+		const idle = (t: TaskSnapshot) => {
+			const s = day(t.frontmatter.scheduled);
+			if (s) return ago(s);
+			return ago(day(t.frontmatter.dateCreated)) / 2;
+		};
 		const finished = all.filter(
 			(t) => char(t) !== "-" && closed.has(char(t)) && inWeek(day(t.frontmatter.completedDate)),
 		);
@@ -117,10 +122,12 @@ export function WeeklyReview() {
 				const c = char(t);
 				if (closed.has(c) || c === "s" || c === "+" || c === "/" || c === "p") return false;
 				const s = day(t.frontmatter.scheduled);
-				if (s && s >= isoDay(new Date())) return false;
-				return idle(t) >= STALE_DAYS;
+				if (s && ago(s) < 14) return false;
+				return ago(day(t.frontmatter.dateCreated)) >= STALE_DAYS;
 			})
-			.sort((a, b) => a.file.stat.mtime - b.file.stat.mtime);
+			.sort((a, b) =>
+				day(a.frontmatter.dateCreated).localeCompare(day(b.frontmatter.dateCreated)),
+			);
 		const byProject = new Map<string, { file: TFile | null; count: number }>();
 		for (const t of finished) {
 			const p = tasks.resolveProject(t.frontmatter.project, t.file.path);
@@ -202,7 +209,7 @@ export function WeeklyReview() {
 				)}
 			</Block>
 
-			<Block title="Stalled" icon="pause-circle" count={data.stalled.length} hint={`in progress or in review, untouched ${STALLED_DAYS}+ days`}>
+			<Block title="Stalled" icon="pause-circle" count={data.stalled.length} hint={`in progress or in review, last scheduled ${STALLED_DAYS}+ days ago`}>
 				{data.stalled.length === 0 ? (
 					<div className="ccb-task-empty ccb-list-empty">Nothing stalled.</div>
 				) : (
@@ -229,7 +236,7 @@ export function WeeklyReview() {
 				)}
 			</Block>
 
-			<Block title="Gone stale" icon="hourglass" count={data.stale.length} hint={`open, untouched ${STALE_DAYS}+ days: keep, park in Someday, or drop`}>
+			<Block title="Gone stale" icon="hourglass" count={data.stale.length} hint={`open ${STALE_DAYS}+ days with nothing planned in the last 2 weeks: park in Someday or drop`}>
 				{data.stale.length === 0 ? (
 					<div className="ccb-task-empty ccb-list-empty">Nothing stale.</div>
 				) : (

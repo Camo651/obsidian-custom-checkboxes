@@ -40,6 +40,7 @@ export interface CustomCheckboxesSettings {
 	projectsFolder: string;
 	sortTasksByStatus: boolean;
 	statusSortOrder: string;
+	homepageInNewTabs: boolean;
 }
 
 /** The duration of a long press to open the menu. */
@@ -79,6 +80,7 @@ export const DEFAULT_SETTINGS: CustomCheckboxesSettings = {
 	projectsFolder: "Projects",
 	sortTasksByStatus: true,
 	statusSortOrder: "x-p/! ?>vs+",
+	homepageInNewTabs: true,
 };
 
 /** Matches a task list line:  - [x] something */

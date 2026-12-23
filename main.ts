@@ -22,6 +22,12 @@ import { TASK_VIEW_TYPE, TaskSidebarView } from "./src/obsidian/TaskSidebarView"
 import { NewTaskModal } from "./src/obsidian/newTaskModal";
 import { TASKS_VIEW_TYPE, TasksView } from "./src/obsidian/TasksView";
 import { registerQueryBlocks } from "./src/obsidian/queryBlock";
+import {
+	HOME_VIEW_TYPE,
+	HomeView,
+	REVIEW_VIEW_TYPE,
+	WeeklyReviewView,
+} from "./src/obsidian/HomeViews";
 import { TaskNoteService } from "./src/tasks/TaskNoteService";
 import { TaskPanelController } from "./src/tasks/TaskPanelController";
 import { childrenText, parseTaskLine } from "./src/tasks/taskLine";
@@ -157,6 +163,25 @@ export default class CustomCheckboxesPlugin extends Plugin {
 			void this.openTasksView(),
 		);
 		registerQueryBlocks(this, this.services!);
+		this.registerView(HOME_VIEW_TYPE, (leaf) => new HomeView(leaf, this.services!));
+		this.registerView(
+			REVIEW_VIEW_TYPE,
+			(leaf) => new WeeklyReviewView(leaf, this.services!),
+		);
+		this.addRibbonIcon("home", "Open homepage", () => void this.openSingleton(HOME_VIEW_TYPE));
+		const takeOverEmpty = () => {
+			if (!this.services?.settings.getState().homepageInNewTabs) return;
+			this.app.workspace.iterateRootLeaves((leaf) => {
+				if (leaf.view?.getViewType() === "empty") {
+					void leaf.setViewState({ type: HOME_VIEW_TYPE, active: false });
+				}
+			});
+		};
+		this.app.workspace.onLayoutReady(() => {
+			takeOverEmpty();
+			this.registerEvent(this.app.workspace.on("layout-change", takeOverEmpty));
+			this.registerEvent(this.app.workspace.on("active-leaf-change", takeOverEmpty));
+		});
 		taskPanel.setHost({
 			open: () => void this.revealTaskView(),
 			isOpen: () =>
@@ -334,6 +359,18 @@ export default class CustomCheckboxesPlugin extends Plugin {
 		});
 
 		this.addCommand({
+			id: "open-homepage",
+			name: "Open homepage",
+			callback: () => void this.openSingleton(HOME_VIEW_TYPE),
+		});
+
+		this.addCommand({
+			id: "open-weekly-review",
+			name: "Open weekly review",
+			callback: () => void this.openSingleton(REVIEW_VIEW_TYPE),
+		});
+
+		this.addCommand({
 			id: "open-tasks-dashboard",
 			name: "Open tasks dashboard",
 			callback: () => void this.openTasksView(),
@@ -442,6 +479,13 @@ export default class CustomCheckboxesPlugin extends Plugin {
 				return true;
 			},
 		});
+	}
+
+	private async openSingleton(type: string): Promise<void> {
+		const existing = this.app.workspace.getLeavesOfType(type)[0];
+		const leaf = existing ?? this.app.workspace.getLeaf("tab");
+		if (!existing) await leaf.setViewState({ type, active: true });
+		void this.app.workspace.revealLeaf(leaf);
 	}
 
 	private async openTasksView(): Promise<void> {
