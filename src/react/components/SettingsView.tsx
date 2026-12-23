@@ -212,6 +212,23 @@ export function SettingsView() {
 			</SettingItem>
 
 			<SettingItem
+				name="Timeline order"
+				desc="Which end of a note's timeline comes first."
+			>
+				<select
+					className="dropdown"
+					value={settings.historyOrder}
+					onChange={(e) => {
+						const value = e.target.value === "oldest" ? "oldest" : "newest";
+						update((s) => ({ ...s, historyOrder: value }));
+					}}
+				>
+					<option value="newest">Newest first</option>
+					<option value="oldest">Oldest first</option>
+				</select>
+			</SettingItem>
+
+			<SettingItem
 				name="Hidden in timelines"
 				desc="Properties that are recorded but not shown, separated by commas."
 			>

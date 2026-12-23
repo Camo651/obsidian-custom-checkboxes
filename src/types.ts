@@ -49,6 +49,7 @@ export interface CustomCheckboxesSettings {
 	lineUpAfterFlickBack: boolean;
 	historyRecord: boolean;
 	historyShow: boolean;
+	historyOrder: "newest" | "oldest";
 	historyHidden: string;
 }
 
@@ -98,6 +99,7 @@ export const DEFAULT_SETTINGS: CustomCheckboxesSettings = {
 	lineUpAfterFlickBack: true,
 	historyRecord: true,
 	historyShow: true,
+	historyOrder: "newest",
 	historyHidden:
 		"taskId, dateCreated, dateModified, completedDate, worked, type, recurrenceStart, recurrenceEnd, suggestionDiscarded, deferred",
 };

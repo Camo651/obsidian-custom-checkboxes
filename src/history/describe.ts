@@ -244,13 +244,12 @@ function describeGroup(
 			if (e.auto === "repeat") return to ? { icon: "repeat", text: `Next: ${label(to)}` } : null;
 			if (!to) return { icon: "calendar-minus", text: "Unscheduled" };
 			if (!from) return { icon: "calendar", text: `Scheduled for ${label(to)}` };
-			const moved = `from ${label(from)} to ${label(to)}`;
 			const today = dayOf(at);
 			if (e.by === "user" && ctx.wasOpen && !ctx.state.has("recurrence")) {
-				if (to < from) return { icon: "calendar-arrow-down", text: `Pulled ${moved}`, tone: "good" };
-				if (from <= today && to > today) return { icon: "calendar-arrow-up", text: `Pushed ${moved}`, tone: "warn" };
+				if (to < from) return { icon: "calendar-arrow-down", text: `Moved up to ${label(to)}`, tone: "good" };
+				if (from <= today && to > today) return { icon: "calendar-arrow-up", text: `Postponed to ${label(to)}`, tone: "warn" };
 			}
-			return { icon: "calendar", text: `Rescheduled ${moved}` };
+			return { icon: "calendar", text: `Rescheduled to ${label(to)}` };
 		}
 		if (field === "project" || field === "projects") {
 			if (e.do === "remove" || e.to === undefined && e.do === "set") return { icon: "folder", text: `Removed from ${text(e.do === "remove" ? e.value : e.from)}` };

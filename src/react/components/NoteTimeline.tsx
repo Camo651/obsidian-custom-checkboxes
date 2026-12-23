@@ -271,6 +271,14 @@ export function NoteTimeline({
 	}, [log, settings.variants, settings.historyHidden, minute]);
 	const unresolved = comments.filter((c) => c.resolvedAt == null).length;
 	const latest = entries[0];
+	const oldestFirst = settings.historyOrder === "oldest";
+	const visible = entries.slice(0, limit);
+	if (oldestFirst) visible.reverse();
+	const older = entries.length > limit && (
+		<button className="ccb-history-more" onClick={() => setLimit((n) => n + PAGE * 2)}>
+			Show {Math.min(entries.length - limit, PAGE * 2)} older
+		</button>
+	);
 
 	return (
 		<div className={"ccb-history" + (open ? " is-open" : "")}>
@@ -302,16 +310,13 @@ export function NoteTimeline({
 						</div>
 					)}
 					{entries.length === 0 && <div className="ccb-task-empty">No changes yet.</div>}
+					{oldestFirst && older}
 					<ul className="ccb-history-list">
-						{entries.slice(0, limit).map((e) => (
+						{visible.map((e) => (
 							<Entry key={e.key} entry={e} now={now} />
 						))}
 					</ul>
-					{entries.length > limit && (
-						<button className="ccb-history-more" onClick={() => setLimit((n) => n + PAGE * 2)}>
-							Show {Math.min(entries.length - limit, PAGE * 2)} older
-						</button>
-					)}
+					{!oldestFirst && older}
 					{comments.length > 0 && (
 						<div className="ccb-history-comments">
 							{comments.map((c) => (
