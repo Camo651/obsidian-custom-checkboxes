@@ -45,6 +45,7 @@ export interface CustomCheckboxesSettings {
 	timelineDayEnd: string;
 	focusPartial: number;
 	focusBackground: number;
+	timelineGraceMinutes: number;
 }
 
 /** The duration of a long press to open the menu. */
@@ -89,6 +90,7 @@ export const DEFAULT_SETTINGS: CustomCheckboxesSettings = {
 	timelineDayEnd: "18:00",
 	focusPartial: 20,
 	focusBackground: 0,
+	timelineGraceMinutes: 30,
 };
 
 /** Matches a task list line:  - [x] something */

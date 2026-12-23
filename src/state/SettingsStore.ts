@@ -18,6 +18,11 @@ type Updater = (
 	prev: CustomCheckboxesSettings,
 ) => CustomCheckboxesSettings;
 
+function readMinutes(value: unknown, fallback: number): number {
+	const n = typeof value === "number" ? value : Number(value);
+	return Number.isFinite(n) && n >= 0 && n <= 24 * 60 ? Math.round(n) : fallback;
+}
+
 function readPercent(value: unknown, fallback: number): number {
 	const n = typeof value === "number" ? value : Number(value);
 	return Number.isFinite(n) && n >= 0 && n <= 100 ? n : fallback;
@@ -117,6 +122,7 @@ export class SettingsStore {
 				readString(obj.timelineDayEnd) || DEFAULT_SETTINGS.timelineDayEnd,
 			focusPartial: readPercent(obj.focusPartial, DEFAULT_SETTINGS.focusPartial),
 			focusBackground: readPercent(obj.focusBackground, DEFAULT_SETTINGS.focusBackground),
+			timelineGraceMinutes: readMinutes(obj.timelineGraceMinutes, DEFAULT_SETTINGS.timelineGraceMinutes),
 		};
 		return new SettingsStore(merged, persist, debounceMs);
 	}

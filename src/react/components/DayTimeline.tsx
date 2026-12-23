@@ -6,7 +6,8 @@ import { GROUP_ORDER, taskTitle } from "../../lists/fields";
 import { readEstimate, formatEstimate } from "../../tasks/estimate";
 import { focusPercent, readFocus } from "../../tasks/focus";
 import { dateFromNoteName } from "../../tasks/taskLine";
-import { type Block, formatClock, parseClock, planDay, type PlanTask } from "../../timeline/plan";
+import { type Block, formatClock, type LoggedSpan, parseClock, planDay, type PlanTask } from "../../timeline/plan";
+import { isOpen, plannedEnd, readWorkLog } from "../../tasks/worklog";
 import { asString, StatusIcon, useTasksVersion } from "./TaskPanel";
 import { Icon } from "./Props";
 
@@ -126,17 +127,56 @@ export function DayTimeline() {
 		[dayTasks],
 	);
 
+	const runs = useMemo(() => {
+		const map = new Map<string, { start: number; end: number }>();
+		if (!isToday) return map;
+		for (const t of dayTasks) {
+			if (tasks.charOf(t.frontmatter) !== "/") continue;
+			const entry = readWorkLog(t.frontmatter).find((e) => isOpen(e) && e.date === day);
+			const end = entry ? plannedEnd(entry, readEstimate(t.frontmatter.estimate)) : null;
+			if (entry && end != null) map.set(t.id, { start: entry.start, end });
+		}
+		return map;
+	}, [dayTasks, tasks, isToday, day]);
+
+	const overdue = dayTasks.filter((t) => {
+		const run = runs.get(t.id);
+		return run != null && from >= run.end;
+	});
+
+	const logged = useMemo(() => {
+		const spans: LoggedSpan[] = [];
+		for (const t of tasks.allTasks()) {
+			for (const e of readWorkLog(t.frontmatter)) {
+				if (e.date !== day || e.end == null) continue;
+				spans.push({ id: t.id, title: taskTitle(tasks, t), start: e.start, end: e.end, guessed: e.guessed });
+			}
+		}
+		return spans;
+	}, [tasks, version, day]);
+
 	const plan = useMemo(() => {
-		const list: PlanTask[] = dayTasks
-			.filter((t) => readEstimate(t.frontmatter.estimate) != null)
-			.map((t) => ({
-			id: t.id,
-			title: taskTitle(tasks, t),
-			estimate: readEstimate(t.frontmatter.estimate),
-			focus: focusPercent(readFocus(t.frontmatter.focus), settings),
-		}));
-		return planDay({ tasks: list, events, dayStart, dayEnd, from });
-	}, [dayTasks, events, dayStart, dayEnd, from, tasks, settings]);
+		const list: PlanTask[] = [];
+		const spans = [...logged];
+		for (const t of dayTasks) {
+			const estimate = readEstimate(t.frontmatter.estimate);
+			if (estimate == null) continue;
+			const run = runs.get(t.id);
+			const task: PlanTask = {
+				id: t.id,
+				title: taskTitle(tasks, t),
+				estimate,
+				focus: focusPercent(readFocus(t.frontmatter.focus), settings),
+			};
+			if (run && from >= run.end) {
+				spans.push({ id: t.id, title: task.title, start: run.start, end: run.end, guessed: true });
+				continue;
+			}
+			if (run) task.fixed = run;
+			list.push(task);
+		}
+		return planDay({ tasks: list, events, dayStart, dayEnd, from, logged: spans });
+	}, [dayTasks, events, dayStart, dayEnd, from, tasks, settings, runs, logged]);
 
 	const background = plan.blocks.filter(
 		(b): b is Extract<Block, { kind: "task" }> => b.kind === "task" && b.task.focus <= 0,
@@ -222,6 +262,41 @@ export function DayTimeline() {
 					))}
 				</div>
 			)}
+			{overdue.length > 0 && (
+				<div className="ccb-timeline-still">
+					{overdue.map((t) => {
+						const run = runs.get(t.id);
+						return (
+							<div key={t.id} className="ccb-timeline-still-row">
+								<div className="ccb-timeline-bg-head">Still going?</div>
+								<span className="ccb-timeline-needs-title" onClick={() => taskPanel.show(t.id)}>
+									{taskTitle(tasks, t)}
+								</span>
+								<span className="ccb-timeline-note">
+									Its time ran out at {formatClock(run?.end ?? 0)}. Until you answer, the rest of the day plans as if it's finished.
+								</span>
+								<span className="ccb-timeline-needs-chips">
+									<button type="button" className="ccb-timeline-chip mod-cta" onClick={() => void tasks.setStatusChar(t.id, "x")}>
+										Done
+									</button>
+									<button type="button" className="ccb-timeline-chip" onClick={() => void tasks.extendWork(t.id, 0.25)}>
+										+15m
+									</button>
+									<button type="button" className="ccb-timeline-chip" onClick={() => void tasks.extendWork(t.id, 0.5)}>
+										+30m
+									</button>
+									<button type="button" className="ccb-timeline-chip" onClick={() => void tasks.extendWork(t.id, 1)}>
+										+1h
+									</button>
+									<button type="button" className="ccb-timeline-chip" onClick={() => void tasks.setStatusChar(t.id, " ")}>
+										Paused
+									</button>
+								</span>
+							</div>
+						);
+					})}
+				</div>
+			)}
 			<div className="ccb-timeline-grid" style={{ height: (dayEnd - dayStart) * PX_PER_HOUR }}>
 				{hours.map((h) => (
 					<div
@@ -279,12 +354,31 @@ export function DayTimeline() {
 								</div>
 							);
 						}
+						if (b.kind === "logged") {
+							return (
+								<div
+									key={`log-${b.span.id}-${b.start}`}
+									className={`ccb-timeline-block is-logged${b.span.guessed ? " is-guessed" : ""}${short ? " is-short" : ""}`}
+									style={style}
+									title={`${b.span.title} · ${time}${b.span.guessed ? " · end is a guess" : ""}`}
+									onClick={() => taskPanel.show(b.span.id)}
+								>
+									<span className="ccb-timeline-title">{b.span.title}</span>
+									{!short && (
+										<span className="ccb-timeline-time">
+											{time}
+											{b.span.guessed ? " · end guessed" : ""}
+										</span>
+									)}
+								</div>
+							);
+						}
 						const snap = byId.get(b.task.id);
 						const char = snap ? tasks.charOf(snap.frontmatter) : "";
 						return (
 							<div
 								key={`task-${b.task.id}-${b.part}`}
-								className={`ccb-timeline-block is-task is-focus-${focusLevelOf(b.task.focus)}${short ? " is-short" : ""}${b.assumed ? " is-assumed" : ""}${b.columns > 2 ? " is-narrow" : ""}`}
+								className={`ccb-timeline-block is-task is-focus-${focusLevelOf(b.task.focus)}${short ? " is-short" : ""}${b.running ? " is-running" : ""}${b.columns > 2 ? " is-narrow" : ""}`}
 								title={`${b.task.title} · ${time} · ${b.task.focus}% focus`}
 								style={style}
 								onClick={(e) => {
@@ -298,7 +392,7 @@ export function DayTimeline() {
 									{!short && (
 										<span className="ccb-timeline-time">
 											{time} ·{" "}
-											{formatEstimate(b.task.estimate ?? 0)}
+											{b.running ? "started" : formatEstimate(b.task.estimate ?? 0)}
 										</span>
 									)}
 								</span>

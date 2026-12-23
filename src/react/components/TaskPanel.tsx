@@ -49,6 +49,7 @@ interface TaskPanelProps {
 
 const KNOWN_KEYS = new Set([
 	"taskId",
+	"worked",
 	"title",
 	"status",
 	"priority",

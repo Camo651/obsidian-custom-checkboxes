@@ -5,6 +5,7 @@ export interface PlanTask {
 	title: string;
 	estimate: number | null;
 	focus: number;
+	fixed?: { start: number; end: number };
 }
 
 export interface PlanEvent {
@@ -23,6 +24,24 @@ export interface TaskBlock {
 	part: number;
 	parts: number;
 	assumed: boolean;
+	running: boolean;
+	column: number;
+	columns: number;
+}
+
+export interface LoggedSpan {
+	id: string;
+	title: string;
+	start: number;
+	end: number;
+	guessed: boolean;
+}
+
+export interface LoggedBlock {
+	kind: "logged";
+	span: LoggedSpan;
+	start: number;
+	end: number;
 	column: number;
 	columns: number;
 }
@@ -42,7 +61,8 @@ export interface FreeBlock {
 	end: number;
 }
 
-export type Block = TaskBlock | EventBlock | FreeBlock;
+export type Block = TaskBlock | EventBlock | FreeBlock | LoggedBlock;
+type Placed = TaskBlock | EventBlock | LoggedBlock;
 
 export interface Overflow {
 	task: PlanTask;
@@ -63,9 +83,9 @@ export const FULL_FOCUS = 100;
 const SLOT = 1 / 12;
 const MIN_PIECE_SLOTS = 3;
 
-function assignColumns(blocks: (TaskBlock | EventBlock)[]): void {
+function assignColumns(blocks: Placed[]): void {
 	const sorted = [...blocks].sort((a, b) => a.start - b.start || b.end - a.end);
-	let cluster: (TaskBlock | EventBlock)[] = [];
+	let cluster: Placed[] = [];
 	let clusterEnd = -Infinity;
 	const flush = () => {
 		const width = Math.max(1, ...cluster.map((b) => b.column + 1));
@@ -95,9 +115,11 @@ export function planDay({
 	dayStart,
 	dayEnd,
 	from,
+	logged = [],
 }: {
 	tasks: PlanTask[];
 	events: PlanEvent[];
+	logged?: LoggedSpan[];
 	dayStart: number;
 	dayEnd: number;
 	from: number;
@@ -121,7 +143,29 @@ export function planDay({
 	const taskBlocks: TaskBlock[] = [];
 	const overflow: Overflow[] = [];
 	let earliest = first;
-	for (const task of tasks) {
+	for (const task of tasks.filter((t) => t.fixed)) {
+		const fixed = task.fixed as { start: number; end: number };
+		const focus = Math.min(FULL_FOCUS, Math.max(0, task.focus));
+		const start = Math.max(fixed.start, dayStart);
+		const end = Math.min(fixed.end, dayEnd);
+		if (end <= start) continue;
+		for (let i = Math.max(first, Math.floor((start - dayStart) / SLOT)); i < Math.ceil((end - dayStart) / SLOT - 1e-6) && i < slots; i++) {
+			load[i] = Math.min(FULL_FOCUS, load[i] + focus);
+		}
+		taskBlocks.push({
+			kind: "task",
+			task,
+			start,
+			end,
+			part: 1,
+			parts: 1,
+			assumed: false,
+			running: true,
+			column: 0,
+			columns: 1,
+		});
+	}
+	for (const task of tasks.filter((t) => !t.fixed)) {
 		const need = Math.max(1, Math.round((task.estimate ?? DEFAULT_ESTIMATE) / SLOT));
 		const focus = Math.min(FULL_FOCUS, Math.max(0, task.focus));
 		const fits = (i: number) => load[i] + focus <= FULL_FOCUS + 1e-6;
@@ -157,6 +201,7 @@ export function planDay({
 				part: n + 1,
 				parts: pieces.length,
 				assumed: task.estimate == null,
+				running: false,
 				column: 0,
 				columns: 1,
 			}),
@@ -167,9 +212,17 @@ export function planDay({
 		if (taken.length) earliest = Math.max(earliest, taken[0]);
 	}
 
-	assignColumns([...eventBlocks, ...taskBlocks.filter((b) => b.task.focus > 0)]);
+	const loggedBlocks: LoggedBlock[] = [];
+	for (const span of logged) {
+		const start = Math.max(span.start, dayStart);
+		const end = Math.min(span.end, dayEnd);
+		if (end - start < 1e-6) continue;
+		loggedBlocks.push({ kind: "logged", span, start, end, column: 0, columns: 1 });
+	}
 
-	const blocks: Block[] = [...eventBlocks, ...taskBlocks];
+	assignColumns([...eventBlocks, ...loggedBlocks, ...taskBlocks.filter((b) => b.task.focus > 0)]);
+
+	const blocks: Block[] = [...eventBlocks, ...loggedBlocks, ...taskBlocks];
 	let freeHours = 0;
 	let runStart: number | null = null;
 	for (let i = first; i <= slots; i++) {

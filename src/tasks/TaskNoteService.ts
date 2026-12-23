@@ -7,6 +7,7 @@ import {
 	TAbstractFile,
 	TFile,
 } from "obsidian";
+import { WORKLOG_KEY, applyStatusToLog, extendOpen } from "./worklog";
 import type { SettingsStore } from "../state/SettingsStore";
 import { RecurrenceService } from "./RecurrenceService";
 import {
@@ -752,6 +753,7 @@ export class TaskNoteService {
 		char: string,
 		date: string | null = null,
 	): Promise<void> {
+		await this.logWork(id, char);
 		if (this.recurrence.isRecurring(id)) {
 			await this.recurrence.setInstanceChar(id, char, date);
 			return;
@@ -793,6 +795,30 @@ export class TaskNoteService {
 				return after.join("\n") === before ? null : after;
 			});
 		}
+	}
+
+	private async logWork(id: string, char: string): Promise<void> {
+		const note = this.byId.get(id);
+		if (!note) return;
+		const fm = this.app.metadataCache.getFileCache(note)?.frontmatter ?? {};
+		const grace = this.settings.getState().timelineGraceMinutes;
+		const next = applyStatusToLog(fm, char === "/", grace);
+		if (!next) return;
+		await this.patchFrontmatter(note, (front) => {
+			front[WORKLOG_KEY] = next;
+		});
+	}
+
+	async extendWork(id: string, hours: number): Promise<void> {
+		const note = this.byId.get(id);
+		if (!note) return;
+		const fm = this.app.metadataCache.getFileCache(note)?.frontmatter ?? {};
+		const next = extendOpen(fm, hours);
+		if (!next) return;
+		await this.patchFrontmatter(note, (front) => {
+			front[WORKLOG_KEY] = next;
+		});
+		this.notify();
 	}
 
 	async setTitle(id: string, title: string): Promise<void> {
@@ -1388,7 +1414,7 @@ export class TaskNoteService {
 		await this.app.fileManager.processFrontMatter(file, (front) => {
 			for (const key of [
 				"taskId", "title", "status", "scheduled", "notBefore", "notBeforeReason",
-				"completeByReason", "estimate", "project", "parent", "blockedBy", "completedDate",
+				"completeByReason", "estimate", "worked", "project", "parent", "blockedBy", "completedDate",
 				"context", "priority", "due", "projects", "contexts",
 			]) {
 				delete front[key];

@@ -201,6 +201,25 @@ export function SettingsView() {
 			</SettingItem>
 
 			<SettingItem
+				name="Grace after an estimate"
+				desc="Minutes after a started task's estimate runs out during which marking it Done still counts the real finish time. Later than that (or on another day), the finish is saved as the estimated end and marked as a guess."
+			>
+				<span className="ccb-timeline-hours">
+					<input
+						type="number"
+						min={0}
+						max={1440}
+						value={settings.timelineGraceMinutes}
+						onChange={(e) => {
+							const n = Number(e.target.value);
+							if (Number.isFinite(n) && n >= 0 && n <= 1440) update((s) => ({ ...s, timelineGraceMinutes: Math.round(n) }));
+						}}
+					/>
+					<span>min</span>
+				</span>
+			</SettingItem>
+
+			<SettingItem
 				name="Focus per task"
 				desc="How much of your focus a Partial and a Background task take, out of 100%. Full tasks and calendar events take all of it. The timeline only overlaps tasks while they add up to 100% or less."
 			>
