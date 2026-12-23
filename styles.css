@@ -1489,6 +1489,74 @@ body.ccb-shift .cm-line.ccb-plain-task .ccb-checkbox:hover {
   padding-top: 0;
 }
 
+.modal-container.ccb-drawer {
+  align-items: flex-end;
+  justify-content: stretch;
+}
+
+body .modal-container.ccb-drawer .modal.ccb-new-task-modal {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: auto;
+  bottom: var(--ccb-drawer-keyboard, 0px);
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  min-height: 0;
+  max-height: calc(var(--ccb-drawer-space, 100vh) - 24px);
+  margin: 0;
+  padding: 6px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+  border-radius: 16px 16px 0 0;
+  border-bottom: none;
+  display: flex;
+  flex-direction: column;
+  transition: bottom 0.18s ease-out, max-height 0.18s ease-out;
+  animation: ccb-drawer-in 0.22s ease-out;
+}
+
+body .modal-container.ccb-drawer.has-keyboard .modal.ccb-new-task-modal {
+  padding-bottom: 10px;
+}
+
+.modal-container.ccb-drawer .ccb-new-task-modal::before {
+  content: "";
+  align-self: center;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 4px;
+  margin-bottom: 8px;
+  border-radius: 2px;
+  background-color: var(--background-modifier-border-hover);
+}
+
+.modal-container.ccb-drawer .ccb-new-task-modal .modal-close-button {
+  top: 10px;
+}
+
+.modal-container.ccb-drawer .ccb-new-task-modal .modal-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.modal-container.ccb-drawer .ccb-new-task-foot {
+  position: sticky;
+  bottom: 0;
+  padding-top: 8px;
+  background-color: var(--modal-background, var(--background-primary));
+}
+
+@keyframes ccb-drawer-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
 .ccb-new-task {
   display: flex;
   flex-direction: column;
@@ -1599,16 +1667,25 @@ body.ccb-shift .cm-line.ccb-plain-task .ccb-checkbox:hover {
 
 .ccb-new-task-foot {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  gap: 6px;
   padding-top: 12px;
   margin-top: 4px;
   border-top: 1px solid var(--background-modifier-border);
 }
 
+.ccb-new-task-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
 .ccb-new-task-hint {
-  flex: 1;
+  width: 100%;
   font-size: var(--font-ui-smaller);
+  color: var(--text-faint);
+  text-align: right;
 }
 
 .ccb-new-task-more {

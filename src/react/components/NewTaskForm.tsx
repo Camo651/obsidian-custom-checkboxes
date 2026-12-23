@@ -265,22 +265,24 @@ export function NewTaskForm({
 				/>
 			</div>
 			<div className="ccb-new-task-foot">
-				<span className="ccb-task-muted ccb-new-task-hint">
+				<div className="ccb-new-task-actions">
+					<label className="ccb-new-task-more">
+						<input
+							type="checkbox"
+							checked={more}
+							onChange={(e) => setMore(e.target.checked)}
+						/>
+						Create more
+					</label>
+					<button className="mod-cta" disabled={busy} onClick={() => void create()}>
+						Create task
+					</button>
+				</div>
+				<div className="ccb-new-task-hint">
 					{scheduled
 						? "Goes on that day's note."
 						: "Stays off your daily notes until it's scheduled."}
-				</span>
-				<label className="ccb-new-task-more">
-					<input
-						type="checkbox"
-						checked={more}
-						onChange={(e) => setMore(e.target.checked)}
-					/>
-					Create more
-				</label>
-				<button className="mod-cta" disabled={busy} onClick={() => void create()}>
-					Create task
-				</button>
+				</div>
 			</div>
 		</div>
 	);
