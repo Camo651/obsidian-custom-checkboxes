@@ -21,7 +21,8 @@ import { buildTaskEditorExtensions,
 import { TASK_VIEW_TYPE, TaskSidebarView } from "./src/obsidian/TaskSidebarView";
 import { NewTaskModal } from "./src/obsidian/newTaskModal";
 import { TASKS_VIEW_TYPE, TasksView } from "./src/obsidian/TasksView";
-import { registerQueryBlocks } from "./src/obsidian/queryBlock";
+import { convertBlocksInText, registerQueryBlocks } from "./src/obsidian/queryBlock";
+import { projectFields, taskFields } from "./src/lists/fields";
 import {
 	HOME_VIEW_TYPE,
 	HomeView,
@@ -362,6 +363,35 @@ export default class CustomCheckboxesPlugin extends Plugin {
 			id: "open-homepage",
 			name: "Open homepage",
 			callback: () => void this.openSingleton(HOME_VIEW_TYPE),
+		});
+
+		this.addCommand({
+			id: "convert-query-blocks",
+			name: "Convert query blocks in this note to YAML",
+			checkCallback: (checking) => {
+				const file = this.app.workspace.getActiveFile();
+				const tasks = this.services?.tasks;
+				if (!file || file.extension !== "md" || !tasks) return false;
+				if (checking) return true;
+				let result = { converted: 0, skipped: 0 };
+				void this.app.vault
+					.process(file, (text) => {
+						const r = convertBlocksInText<unknown>(text, (lang) =>
+							(lang === "projects" ? projectFields(tasks) : taskFields(tasks)) as never,
+						);
+						result = r;
+						return r.text;
+					})
+					.then(() => {
+						new Notice(
+							result.converted || result.skipped
+								? `Converted ${result.converted} block${result.converted === 1 ? "" : "s"}` +
+										(result.skipped ? `, left ${result.skipped} with errors as they were.` : ".")
+								: "No old-format query blocks in this note.",
+						);
+					});
+				return true;
+			},
 		});
 
 		this.addCommand({

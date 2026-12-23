@@ -51,21 +51,32 @@ Every checkbox task can have its own note, in the style of TaskNotes, while the 
 - **Tasks dashboard** — the ribbon's checklist icon (or "Open tasks dashboard") shows every task in the vault, grouped by project with a "No project" group, in compact rows. Search from the toolbar; the Filter button opens a tucked-away panel (closed by default, with a badge counting active filters) for filters, sort and grouping. Filter values fit the field: fields with known values (status, state, project, parent, context, yes/no fields) pick from a list, one value for is / is not and several for contains / does not contain; dates pick today, tomorrow, note date and so on, or a calendar date; numbers take a number; titles and paths take free text. The view remembers its settings. The projects dashboard uses the same toolbar, with an extra "Hierarchy" grouping (the default) that shows the project tree; matches keep their parents visible, dimmed. It opens hiding dropped, done and idea projects (one filter you can change or remove); subproject lists on project pages still show every status.
 - **Homepage** — new tabs open the homepage instead of Obsidian's empty tab (turn it off with "Homepage in new tabs"; also the ribbon's home icon or "Open homepage"). It shows today's date, quick buttons (New task, Tasks, Projects, Weekly review, Today's note, Go to file), then: **Suggestions to review** (tasks with the Suggested `[+]` status: the pencil opens it in the sidebar to edit, the check saves it as a to-do, the cross discards it, which cancels it and records `suggestionDiscarded: <date>` so it isn't suggested again), **In progress**, **Today** (scheduled today, or due today or earlier), **Waiting in review**, and **Next best tasks**, a ranked backlog with the reasons for each. "How it ranks" lists the rules: overdue and near deadlines first, then today's plan, recent slips, in-progress and important work, tasks that unblock others, and active projects; blocked, someday, suggested and not-yet-startable tasks are left out.
 - **Weekly review** — "Open weekly review" (or the homepage button) shows a week at a time (arrows step back): what you finished (with a per-project tally), what slipped (scheduled or due that week, still open), what stalled (in progress or in review, last scheduled a week or more ago), active projects that didn't move, and tasks gone stale (open 30+ days with nothing planned in the last two weeks), each with buttons to park it in Someday or drop it.
-- **Task list blocks** — a ` ```tasks ` code block shows a live task list in any note, set by plain text lines:
+- **Task list blocks** — a ` ```tasks ` code block shows a live task list in any note. Its body is YAML with a fixed schema:
 
-  ```
-  scheduled on note date
-  state is open
-  project is Workshop, Sawmill
-  complete by before today + 7d
-  sort by status, scheduled desc
-  group by project
-  search plywood
-  limit 20
-  toolbar: show
+  ```yaml
+  title: This week
+  filters:
+    - field: scheduled
+      op: on
+      value: note date
+    - field: status
+      op: does not contain
+      value: [Done, Cancelled]
+    - field: project
+      op: is
+      value: Workshop
+  sort:
+    - field: status
+    - field: scheduled
+      dir: desc
+  group: project
+  search: plywood
+  limit: 20
+  toolbar: true
+  show: linked
   ```
 
-  Fields: title, status, state (open/closed), project, scheduled, can't start before (start), complete by (due), created, completed, parent task, blocked, repeats, context, file. Dates take `today`, `tomorrow`, `yesterday`, `note date` (the daily note's own day), `today + 3d` or `2026-12-31`. Tasks already linked as lines in the same note are left out of the block, so nothing shows twice (`show: linked` turns that off). The block has a "New task" button when it's empty, prefilled with the note's day and project; `toolbar: show` adds the full toolbar for on-the-fly changes. A ` ```projects ` block does the same for projects. New tasks created with a scheduled day don't add a line to a daily note whose Todo uses a `tasks` block.
+  Every key is optional. Fields (by key): title, status, state, project, scheduled, notBefore, completeBy, created, completed, parent, blocked, repeats, context, folder. Operators follow the field type: text fields take `is`, `is not`, `contains`, `does not contain`, `is empty`, `is not empty`; dates take `on`, `before`, `after`, `on or before`, `on or after` and the empty checks; numbers take `is`, `is not`, `before`, `after`. `is` and `is not` take one value, `contains` and `does not contain` take one value or a list, and the empty checks take none. Fields with a fixed set of values (status, state, project, blocked, repeats) only accept those values. Dates take `YYYY-MM-DD`, `today`, `tomorrow`, `yesterday` or `note date` (the daily note's own day), optionally with `+ 7d` or `- 7d`. Anything the schema doesn't allow (an unknown key, field, operator or value, or broken YAML) shows a red error in the block naming the problem, and the list isn't drawn until it's fixed. Blocks in the older plain-text format still work and show a hint; "Convert query blocks in this note to YAML" rewrites them. Tasks already linked as lines in the same note are left out of the block, so nothing shows twice (`show: linked` turns that off). The block has a "New task" button, prefilled with the note's day and project; `toolbar: true` adds the full toolbar. A ` ```projects ` block works the same for projects (fields: name, status, parent, completeBy, tasks, open, progress, overdue; `group: hierarchy` shows the tree). New tasks created with a scheduled day don't add a line to a daily note whose Todo uses a `tasks` block.
 - **Subtasks** — a task can have one parent task (`parent: "[[Task]]"`). Set it with "Parent task" in the sidebar, or add subtasks from the parent's page. Opening a task note shows a task page: status and title, then an Overview tab (its properties above the note's text) and a Subtasks tab (its subtasks grouped by status, with a "New subtask" button; new subtasks take the parent's project).
 - **Projects dashboard** — "Open projects dashboard" (also in the ribbon) shows every project as a tree under its parent, each with status, progress (closed of total tasks, counting subprojects), tasks in progress, late tasks and the next deadline, and a "New project" button. Every project shows, sorted by status with active ones first. Clicking a project opens it in the same tab, so the back arrow returns to the dashboard (Cmd/Ctrl-click opens a new tab). A project page's Subprojects tab shows the same tree for just that project, with a "New subproject" button.
 - **Converting** — "Convert this note to a task" and "Convert this note to a project" turn the open note into the other kind and move it to the tasks or projects folder. A project's tasks become the new task's subtasks, and a task's subtasks become the new project's tasks. Status carries over (done stays done, dropped stays cancelled).
