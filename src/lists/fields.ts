@@ -62,7 +62,13 @@ export function taskFields(tasks: TaskNoteService): FieldDef<TaskSnapshot>[] {
 			},
 			rank: charRank,
 			groupLabel: (v) => variantName(String(v ?? "")),
-			options: () => ["Open", ...tasks.variants().map((v) => v.name).filter((n) => n && n !== "Open")],
+			options: () => [
+				"Open",
+				...tasks
+					.variants()
+					.filter((v) => v.character.trim() !== "" && v.name && v.name !== "Open")
+					.map((v) => v.name),
+			],
 		},
 		{
 			key: "state",

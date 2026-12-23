@@ -1,12 +1,15 @@
-import { type ReactNode, useId, useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import {
 	type FieldDef,
 	type Filter,
 	type ListQuery,
+	fieldChoices,
 	findField,
+	isMultiOp,
 	isoDay,
 	opsFor,
 	runQuery,
+	splitValues,
 } from "../../lists/listQuery";
 import { Icon } from "./Props";
 
@@ -31,25 +34,130 @@ export interface ListViewProps<T> {
 	collapsedByDefault?: (groupKey: string) => boolean;
 }
 
+const DATE_PRESETS = ["today", "tomorrow", "yesterday", "note date", "today + 7d", "today - 7d"];
+
+function ValuePicker({
+	value,
+	choices,
+	multi,
+	onChange,
+}: {
+	value: string;
+	choices: string[];
+	multi: boolean;
+	onChange: (v: string) => void;
+}) {
+	const picked = splitValues(value);
+	const lower = new Set(picked.map((p) => p.toLowerCase()));
+	if (!multi && picked.length <= 1) {
+		const current = picked[0] ?? "";
+		const known = choices.some((c) => c.toLowerCase() === current.toLowerCase());
+		return (
+			<select
+				className="dropdown ccb-list-value"
+				value={known ? choices.find((c) => c.toLowerCase() === current.toLowerCase()) : current}
+				onChange={(e) => onChange(e.target.value)}
+			>
+				<option value="">Choose…</option>
+				{!known && current && <option value={current}>{current}</option>}
+				{choices.map((c) => (
+					<option key={c} value={c}>
+						{c}
+					</option>
+				))}
+			</select>
+		);
+	}
+	const rest = choices.filter((c) => !lower.has(c.toLowerCase()));
+	return (
+		<div className="ccb-list-multi">
+			{picked.map((p) => (
+				<span key={p} className="ccb-list-chip">
+					{p}
+					<span
+						className="ccb-list-chip-x"
+						aria-label={`Remove ${p}`}
+						onClick={() => onChange(picked.filter((x) => x !== p).join(", "))}
+					>
+						<Icon name="x" />
+					</span>
+				</span>
+			))}
+			{rest.length > 0 && (
+				<select
+					className="dropdown ccb-list-multi-add"
+					value=""
+					onChange={(e) => {
+						if (e.target.value) onChange([...picked, e.target.value].join(", "));
+					}}
+				>
+					<option value="">{picked.length ? "Add…" : "Choose…"}</option>
+					{rest.map((c) => (
+						<option key={c} value={c}>
+							{c}
+						</option>
+					))}
+				</select>
+			)}
+		</div>
+	);
+}
+
+function DateValue({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+	const v = value.trim().toLowerCase();
+	const preset = DATE_PRESETS.includes(v);
+	const isDay = /^\d{4}-\d{2}-\d{2}$/.test(v);
+	const mode = preset ? v : isDay || v === "" ? "__date" : "__custom";
+	return (
+		<>
+			<select
+				className="dropdown ccb-list-value"
+				value={mode}
+				onChange={(e) => {
+					const next = e.target.value;
+					if (next === "__date") onChange(isDay ? value : isoDay(new Date()));
+					else if (next === "__custom") onChange(value);
+					else onChange(next);
+				}}
+			>
+				{DATE_PRESETS.map((p) => (
+					<option key={p} value={p}>
+						{p[0].toUpperCase() + p.slice(1)}
+					</option>
+				))}
+				<option value="__date">Pick a date</option>
+				{mode === "__custom" && <option value="__custom">{value}</option>}
+			</select>
+			{mode === "__date" && (
+				<input
+					type="date"
+					className="ccb-list-date"
+					value={isDay ? v : ""}
+					onChange={(e) => onChange(e.target.value)}
+				/>
+			)}
+		</>
+	);
+}
+
 function FilterRow<T>({
 	filter,
 	fields,
+	items,
 	onChange,
 	onRemove,
 }: {
 	filter: Filter;
 	fields: FieldDef<T>[];
+	items: T[];
 	onChange: (f: Filter) => void;
 	onRemove: () => void;
 }) {
-	const listId = useId();
 	const def = findField(fields, filter.field) ?? fields[0];
 	const ops = opsFor(def.type);
 	const needsValue = !filter.op.endsWith("empty");
-	const options =
-		def.type === "date"
-			? ["today", "tomorrow", "yesterday", "note date", "today + 7d"]
-			: (def.options?.() ?? []);
+	const choices = useMemo(() => fieldChoices(def, items), [def, items]);
+	const multi = isMultiOp(filter.op);
 	return (
 		<div className="ccb-list-filter">
 			<select
@@ -61,7 +169,7 @@ function FilterRow<T>({
 					onChange({
 						field: next.key,
 						op: nextOps.includes(filter.op) ? filter.op : nextOps[0],
-						value: next.type === def.type ? filter.value : "",
+						value: "",
 					});
 				}}
 			>
@@ -74,7 +182,12 @@ function FilterRow<T>({
 			<select
 				className="dropdown"
 				value={filter.op}
-				onChange={(e) => onChange({ ...filter, op: e.target.value as Filter["op"] })}
+				onChange={(e) => {
+					const op = e.target.value as Filter["op"];
+					const value =
+						choices && !isMultiOp(op) ? (splitValues(filter.value)[0] ?? "") : filter.value;
+					onChange({ ...filter, op, value });
+				}}
 			>
 				{ops.map((o) => (
 					<option key={o} value={o}>
@@ -82,22 +195,32 @@ function FilterRow<T>({
 					</option>
 				))}
 			</select>
-			{needsValue && (
-				<>
+			{needsValue &&
+				(def.type === "date" ? (
+					<DateValue value={filter.value} onChange={(value) => onChange({ ...filter, value })} />
+				) : def.type === "number" ? (
 					<input
-						type="text"
-						list={listId}
+						type="number"
+						className="ccb-list-value"
 						value={filter.value}
-						placeholder={def.type === "date" ? "today, 2026-12-31…" : "value, or a, b"}
 						onChange={(e) => onChange({ ...filter, value: e.target.value })}
 					/>
-					<datalist id={listId}>
-						{options.map((o) => (
-							<option key={o} value={o} />
-						))}
-					</datalist>
-				</>
-			)}
+				) : choices ? (
+					<ValuePicker
+						value={filter.value}
+						choices={choices}
+						multi={multi}
+						onChange={(value) => onChange({ ...filter, value })}
+					/>
+				) : (
+					<input
+						type="text"
+						className="ccb-list-value"
+						value={filter.value}
+						placeholder="Text"
+						onChange={(e) => onChange({ ...filter, value: e.target.value })}
+					/>
+				))}
 			<span className="clickable-icon ccb-list-filter-remove" onClick={onRemove}>
 				<Icon name="x" />
 			</span>
@@ -107,6 +230,7 @@ function FilterRow<T>({
 
 function Toolbar<T>({
 	fields,
+	items,
 	query,
 	onChange,
 	count,
@@ -115,6 +239,7 @@ function Toolbar<T>({
 	actions,
 }: {
 	fields: FieldDef<T>[];
+	items: T[];
 	query: ListQuery;
 	onChange: (q: ListQuery) => void;
 	count: number;
@@ -122,10 +247,16 @@ function Toolbar<T>({
 	hierarchy: boolean;
 	actions?: ReactNode;
 }) {
+	const [open, setOpen] = useState(false);
 	const sortable = fields.filter((f) => f.sortable !== false);
 	const groupable = fields.filter((f) => f.groupable !== false);
 	const primary = query.sort[0];
 	const setFilters = (filters: Filter[]) => onChange({ ...query, filters });
+	const addFilter = () => {
+		const f = fields.find((x) => x.key === "status") ?? fields[0];
+		const ops = opsFor(f.type);
+		setFilters([...query.filters, { field: f.key, op: ops[0], value: "" }]);
+	};
 	return (
 		<div className="ccb-list-toolbar">
 			<div className="ccb-list-toolbar-row">
@@ -139,85 +270,100 @@ function Toolbar<T>({
 					/>
 				</div>
 				<button
-					className="ccb-list-btn"
-					onClick={() => {
-						const f = fields.find((x) => x.key === "status") ?? fields[0];
-						setFilters([...query.filters, { field: f.key, op: opsFor(f.type)[0], value: "" }]);
-					}}
+					className={"ccb-list-btn" + (open ? " is-active" : "")}
+					aria-expanded={open}
+					onClick={() => setOpen(!open)}
 				>
-					<Icon name="filter" />
+					<Icon name="sliders-horizontal" />
 					Filter
-				</button>
-				<label className="ccb-list-control">
-					<Icon name="arrow-up-down" />
-					<select
-						className="dropdown"
-						value={primary?.field ?? ""}
-						onChange={(e) =>
-							onChange({
-								...query,
-								sort: e.target.value
-									? [{ field: e.target.value, desc: primary?.desc ?? false }, ...query.sort.slice(1)]
-									: [],
-							})
-						}
-					>
-						<option value="">No sort</option>
-						{sortable.map((f) => (
-							<option key={f.key} value={f.key}>
-								{f.label}
-							</option>
-						))}
-					</select>
-					{primary && (
-						<span
-							className="clickable-icon ccb-list-dir"
-							aria-label={primary.desc ? "Descending" : "Ascending"}
-							onClick={() =>
-								onChange({
-									...query,
-									sort: [{ ...primary, desc: !primary.desc }, ...query.sort.slice(1)],
-								})
-							}
-						>
-							<Icon name={primary.desc ? "arrow-down-wide-narrow" : "arrow-up-narrow-wide"} />
-						</span>
+					{query.filters.length > 0 && (
+						<span className="ccb-list-badge">{query.filters.length}</span>
 					)}
-				</label>
-				<label className="ccb-list-control">
-					<Icon name="layers" />
-					<select
-						className="dropdown"
-						value={query.group ?? ""}
-						onChange={(e) => onChange({ ...query, group: e.target.value || null })}
-					>
-						<option value="">No grouping</option>
-						{hierarchy && <option value={HIERARCHY}>Hierarchy</option>}
-						{groupable.map((f) => (
-							<option key={f.key} value={f.key}>
-								{f.label}
-							</option>
-						))}
-					</select>
-				</label>
+					<Icon name="chevron-down" className={"ccb-list-btn-chevron" + (open ? " is-open" : "")} />
+				</button>
 				<span className="ccb-list-count">
 					{count} {count === 1 ? noun[0] : noun[1]}
 				</span>
 				{actions}
 			</div>
-			{query.filters.length > 0 && (
-				<div className="ccb-list-filters">
+			{open && (
+				<div className="ccb-list-panel">
+					<div className="ccb-list-panel-label">Filters</div>
 					{query.filters.map((f, i) => (
 						<FilterRow
 							key={i}
 							filter={f}
 							fields={fields}
+							items={items}
 							onChange={(next) =>
 								setFilters(query.filters.map((x, j) => (j === i ? next : x)))
 							}
 							onRemove={() => setFilters(query.filters.filter((_, j) => j !== i))}
 						/>
 					))}
+					<div className="ccb-list-add-filter" onClick={addFilter}>
+						<Icon name="plus" />
+						Add filter
+					</div>
+					<div className="ccb-list-panel-row">
+						<label className="ccb-list-control">
+							<Icon name="arrow-up-down" />
+							<select
+								className="dropdown"
+								value={primary?.field ?? ""}
+								onChange={(e) =>
+									onChange({
+										...query,
+										sort: e.target.value
+											? [
+													{ field: e.target.value, desc: primary?.desc ?? false },
+													...query.sort.slice(1),
+												]
+											: [],
+									})
+								}
+							>
+								<option value="">No sort</option>
+								{sortable.map((f) => (
+									<option key={f.key} value={f.key}>
+										{f.label}
+									</option>
+								))}
+							</select>
+							{primary && (
+								<span
+									className="clickable-icon ccb-list-dir"
+									aria-label={primary.desc ? "Descending" : "Ascending"}
+									onClick={() =>
+										onChange({
+											...query,
+											sort: [{ ...primary, desc: !primary.desc }, ...query.sort.slice(1)],
+										})
+									}
+								>
+									<Icon
+										name={primary.desc ? "arrow-down-wide-narrow" : "arrow-up-narrow-wide"}
+									/>
+								</span>
+							)}
+						</label>
+						<label className="ccb-list-control">
+							<Icon name="layers" />
+							<select
+								className="dropdown"
+								value={query.group ?? ""}
+								onChange={(e) => onChange({ ...query, group: e.target.value || null })}
+							>
+								<option value="">No grouping</option>
+								{hierarchy && <option value={HIERARCHY}>Hierarchy</option>}
+								{groupable.map((f) => (
+									<option key={f.key} value={f.key}>
+										{f.label}
+									</option>
+								))}
+							</select>
+						</label>
+					</div>
 				</div>
 			)}
 		</div>
@@ -378,6 +524,7 @@ export function ListView<T>(props: ListViewProps<T>) {
 			{toolbar && onQueryChange && (
 				<Toolbar
 					fields={fields}
+					items={items}
 					query={query}
 					onChange={onQueryChange}
 					count={result.total}

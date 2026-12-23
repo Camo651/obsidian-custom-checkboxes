@@ -8,7 +8,7 @@ import {
 } from "../react/components/TaskLists";
 import type { ListQuery } from "../lists/listQuery";
 
-const QUERY_VERSION = 2;
+const QUERY_VERSION = 3;
 
 export const TASKS_VIEW_TYPE = "ccb-tasks";
 

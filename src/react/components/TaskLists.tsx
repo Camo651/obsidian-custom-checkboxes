@@ -223,7 +223,7 @@ export function TasksDashboard({
 }
 
 export const DEFAULT_PROJECTS_QUERY: ListQuery = {
-	filters: [{ field: "status", op: "is not", value: "dropped, done, idea" }],
+	filters: [{ field: "status", op: "does not contain", value: "dropped, done, idea" }],
 	sort: [
 		{ field: "status", desc: false },
 		{ field: "name", desc: false },

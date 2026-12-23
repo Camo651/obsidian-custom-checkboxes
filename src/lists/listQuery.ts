@@ -60,6 +60,33 @@ export function opsFor(type: FieldType): Op[] {
 	return type === "date" ? DATE_OPS : type === "number" ? NUMBER_OPS : TEXT_OPS;
 }
 
+export function isMultiOp(op: Op): boolean {
+	return op === "contains" || op === "does not contain";
+}
+
+export function splitValues(value: string): string[] {
+	return value
+		.split(",")
+		.map((v) => v.trim())
+		.filter((v) => v !== "");
+}
+
+export function fieldChoices<T>(def: FieldDef<T>, items: T[]): string[] | null {
+	if (def.type !== "text") return null;
+	if (def.options) return def.options();
+	if (def.groupable === false) return null;
+	const seen = new Map<string, string>();
+	for (const item of items) {
+		const v = def.get(item);
+		if (v == null || v === "") continue;
+		const vals = def.values ? def.values(item) : [String(v)];
+		for (const x of vals) if (x && !seen.has(norm(x))) seen.set(norm(x), x);
+	}
+	return Array.from(seen.values()).sort((a, b) =>
+		a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }),
+	);
+}
+
 export interface Filter {
 	field: string;
 	op: Op;
@@ -140,7 +167,13 @@ function norm(v: string): string {
 	return v.trim().toLowerCase().replace(/^\[\[|\]\]$/g, "").replace(/[-_]/g, " ");
 }
 
-function matches<T>(item: T, def: FieldDef<T>, f: Filter, ctx: QueryContext): boolean {
+function matches<T>(
+	item: T,
+	def: FieldDef<T>,
+	f: Filter,
+	ctx: QueryContext,
+	choices: Set<string> | null,
+): boolean {
 	const raw = def.get(item);
 	const empty = raw == null || raw === "";
 	if (f.op === "is empty") return empty;
@@ -187,20 +220,19 @@ function matches<T>(item: T, def: FieldDef<T>, f: Filter, ctx: QueryContext): bo
 		}
 	}
 	const haves = (def.values ? def.values(item) : empty ? [] : [String(raw)]).map(norm);
-	const wants = f.value
-		.split(",")
-		.map(norm)
-		.filter((w) => w !== "");
+	const wants = splitValues(f.value).map(norm).filter((w) => w !== "");
 	if (wants.length === 0) return true;
+	const hit = (w: string) =>
+		choices?.has(w) ? haves.includes(w) : haves.some((h) => h.includes(w));
 	switch (f.op) {
 		case "is":
 			return wants.some((w) => haves.includes(w));
 		case "is not":
 			return !wants.some((w) => haves.includes(w));
 		case "contains":
-			return wants.some((w) => haves.some((h) => h.includes(w)));
+			return wants.some(hit);
 		case "does not contain":
-			return !wants.some((w) => haves.some((h) => h.includes(w)));
+			return !wants.some(hit);
 		default:
 			return true;
 	}
@@ -236,11 +268,15 @@ export function runQuery<T>(
 ): QueryResult<T> {
 	const filters = query.filters
 		.map((f) => ({ f, def: findField(fields, f.field) }))
-		.filter((x): x is { f: Filter; def: FieldDef<T> } => x.def != null);
+		.filter((x): x is { f: Filter; def: FieldDef<T> } => x.def != null)
+		.map(({ f, def }) => {
+			const list = isMultiOp(f.op) ? fieldChoices(def, items) : null;
+			return { f, def, choices: list ? new Set(list.map(norm)) : null };
+		});
 	const words = query.search.trim().toLowerCase().split(/\s+/).filter(Boolean);
 	let matched = items.filter(
 		(item) =>
-			filters.every(({ f, def }) => matches(item, def, f, ctx)) &&
+			filters.every(({ f, def, choices }) => matches(item, def, f, ctx, choices)) &&
 			(words.length === 0 ||
 				words.every((w) => searchText(item).toLowerCase().includes(w))),
 	);

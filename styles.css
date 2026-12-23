@@ -1721,6 +1721,120 @@ body.ccb-shift .cm-line.ccb-plain-task .ccb-checkbox:hover {
   font-size: var(--font-ui-small);
 }
 
+.ccb-list-btn.is-active {
+  background-color: var(--background-modifier-hover);
+}
+
+.ccb-list-badge {
+  min-width: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+  font-size: var(--font-ui-smaller);
+  line-height: 16px;
+  text-align: center;
+}
+
+.ccb-list-toolbar .ccb-list-btn-chevron {
+  width: 12px;
+  height: 12px;
+  color: var(--text-faint);
+  transition: transform 0.12s ease;
+}
+
+.ccb-list-toolbar .ccb-list-btn-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.ccb-list-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  background-color: var(--background-secondary);
+}
+
+.ccb-list-panel-label {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.ccb-list-panel-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.ccb-list-add-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  cursor: pointer;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+
+.ccb-list-add-filter:hover {
+  color: var(--text-normal);
+}
+
+.ccb-list-filter .ccb-list-value {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.ccb-list-filter .ccb-list-date {
+  flex: 0 1 150px;
+}
+
+.ccb-list-multi {
+  display: flex;
+  flex: 1 1 160px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ccb-list-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 4px 1px 8px;
+  border-radius: 10px;
+  background-color: var(--background-modifier-hover);
+  font-size: var(--font-ui-small);
+}
+
+.ccb-list-chip-x {
+  display: inline-flex;
+  cursor: pointer;
+  color: var(--text-faint);
+}
+
+.ccb-list-chip-x:hover {
+  color: var(--text-normal);
+}
+
+.ccb-list-toolbar .ccb-list-chip-x .svg-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.ccb-list-multi-add {
+  height: 24px;
+  font-size: var(--font-ui-small);
+}
+
 .ccb-list-group + .ccb-list-group {
   margin-top: 6px;
 }
