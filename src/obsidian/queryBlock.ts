@@ -1,4 +1,4 @@
-import { createElement, useEffect, useState } from "react";
+import { createElement, useState } from "react";
 import {
 	type App,
 	MarkdownRenderChild,
@@ -27,17 +27,12 @@ class BlockChild extends MarkdownRenderChild {
 	}
 }
 
-function linkedFrom(app: App, path: string): Set<string> {
-	return new Set(Object.keys(app.metadataCache.resolvedLinks[path] ?? {}));
-}
-
 function TaskBlock({
 	app,
 	path,
 	initial,
 	noteDate,
 	toolbar,
-	showLinked,
 	project,
 }: {
 	app: App;
@@ -45,26 +40,14 @@ function TaskBlock({
 	initial: ListQuery;
 	noteDate: string | null;
 	toolbar: boolean;
-	showLinked: boolean;
 	project: TFile | null;
 }) {
 	const [query, setQuery] = useState(initial);
-	const [exclude, setExclude] = useState(() =>
-		showLinked ? new Set<string>() : linkedFrom(app, path),
-	);
-	useEffect(() => {
-		if (showLinked) return;
-		const ref = app.metadataCache.on("resolve", (f) => {
-			if (f.path === path) setExclude(linkedFrom(app, path));
-		});
-		return () => app.metadataCache.offref(ref);
-	}, [app, path, showLinked]);
 	return createElement(TaskList, {
 		query,
 		onQueryChange: toolbar ? setQuery : undefined,
 		noteDate,
 		toolbar,
-		exclude,
 		newTask: { project, scheduled: noteDate },
 	});
 }
@@ -129,7 +112,6 @@ export function registerQueryBlocks(
 				initial: parsed.query,
 				noteDate,
 				toolbar: parsed.options.toolbar,
-				showLinked: parsed.options.showLinked,
 				project,
 			}),
 		);

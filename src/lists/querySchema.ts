@@ -12,7 +12,6 @@ import {
 export interface BlockOptions {
 	title: string | null;
 	toolbar: boolean;
-	showLinked: boolean;
 }
 
 export interface SchemaResult {
@@ -121,7 +120,7 @@ function checkValue<T>(
 export function parseSchema<T>(parsed: unknown, fields: FieldDef<T>[]): SchemaResult {
 	const errors: string[] = [];
 	const query: ListQuery = { filters: [], sort: [], group: null, search: "", limit: null };
-	const options: BlockOptions = { title: null, toolbar: false, showLinked: false };
+	const options: BlockOptions = { title: null, toolbar: false };
 	if (parsed == null) return { query, options, errors };
 	if (!isPlainObject(parsed)) {
 		errors.push("The block must be a YAML mapping with keys like filters, sort and group.");
@@ -222,7 +221,6 @@ export function parseSchema<T>(parsed: unknown, fields: FieldDef<T>[]): SchemaRe
 	if (parsed.show !== undefined && parsed.show !== null) {
 		const s = scalar(parsed.show)?.toLowerCase();
 		if (s !== "linked" && s !== "unlinked") errors.push("show: must be linked or unlinked.");
-		else options.showLinked = s === "linked";
 	}
 
 	return { query, options, errors };
@@ -252,6 +250,5 @@ export function toSchemaYaml(query: ListQuery, options: Partial<BlockOptions> = 
 	if (query.search) lines.push(`search: ${q(query.search)}`);
 	if (query.limit != null) lines.push(`limit: ${query.limit}`);
 	if (options.toolbar) lines.push("toolbar: true");
-	if (options.showLinked) lines.push("show: linked");
 	return lines.join("\n");
 }

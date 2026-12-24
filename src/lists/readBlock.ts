@@ -30,7 +30,7 @@ export function readBlock<T>(source: string, fields: FieldDef<T>[]): ReadBlock {
 	if (!y.ok && yamlish) {
 		return {
 			query: { filters: [], sort: [], group: null, search: "", limit: null },
-			options: { title: null, toolbar: false, showLinked: false },
+			options: { title: null, toolbar: false },
 			errors: [`YAML error: ${y.error}`],
 			legacy: false,
 		};
@@ -41,7 +41,6 @@ export function readBlock<T>(source: string, fields: FieldDef<T>[]): ReadBlock {
 		options: {
 			title: old.options.title || null,
 			toolbar: truthy(old.options.toolbar, false),
-			showLinked: /linked/i.test(old.options.show ?? ""),
 		},
 		errors: old.errors,
 		legacy: true,

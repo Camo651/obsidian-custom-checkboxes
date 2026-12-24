@@ -183,9 +183,7 @@ export function TaskList({
 	newTask,
 	compact = true,
 	title,
-	exclude,
 }: {
-	exclude?: Set<string>;
 	query: ListQuery;
 	onQueryChange?: (q: ListQuery) => void;
 	noteDate?: string | null;
@@ -196,11 +194,7 @@ export function TaskList({
 }) {
 	const services = useServices();
 	const all = useTaskItems(queryDay(query, { today: isoDay(new Date()), noteDate }));
-	const { fields, search } = all;
-	const items = useMemo(
-		() => (exclude && exclude.size ? all.items.filter((t) => !exclude.has(t.file.path)) : all.items),
-		[all.items, exclude],
-	);
+	const { items, fields, search } = all;
 	const groupedByProject = query.group === "project";
 	const newButton = newTask ? (
 		<button
