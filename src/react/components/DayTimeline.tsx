@@ -8,7 +8,7 @@ import { focusPercent, readFocus } from "../../tasks/focus";
 import { dateFromNoteName } from "../../tasks/taskLine";
 import { type Block, formatClock, type LoggedSpan, parseClock, planDay, type PlanTask } from "../../timeline/plan";
 import { isOpen, plannedEnd, readWorkLog } from "../../tasks/worklog";
-import { asString, StatusIcon, useTasksVersion } from "./TaskPanel";
+import { asString, TaskStatusIcon, useTasksVersion } from "./TaskPanel";
 import { Icon } from "./Props";
 
 const PX_PER_HOUR = 60;
@@ -114,10 +114,10 @@ export function DayTimeline() {
 			tasks.variants().filter((v) => v.completed).map((v) => v.character),
 		);
 		return tasks
-			.allTasks()
+			.tasksForList(day)
 			.filter((t) => asString(t.frontmatter.scheduled).slice(0, 10) === day)
-			.filter((t) => !closed.has(tasks.charOf(t.frontmatter)))
-			.sort((a, b) => rank(tasks.charOf(a.frontmatter)) - rank(tasks.charOf(b.frontmatter)));
+			.filter((t) => !closed.has(tasks.charOfTask(t)))
+			.sort((a, b) => rank(tasks.charOfTask(a)) - rank(tasks.charOfTask(b)));
 	}, [tasks, version, day]);
 
 	const byId = useMemo(() => new Map(dayTasks.map((t) => [t.id, t])), [dayTasks]);
@@ -131,7 +131,7 @@ export function DayTimeline() {
 		const map = new Map<string, { start: number; end: number }>();
 		if (!isToday) return map;
 		for (const t of dayTasks) {
-			if (tasks.charOf(t.frontmatter) !== "/") continue;
+			if (tasks.charOfTask(t) !== "/") continue;
 			const entry = readWorkLog(t.frontmatter).find((e) => isOpen(e) && e.date === day);
 			const end = entry ? plannedEnd(entry, readEstimate(t.frontmatter.estimate)) : null;
 			if (entry && end != null) map.set(t.id, { start: entry.start, end });
@@ -276,7 +276,7 @@ export function DayTimeline() {
 									Its time ran out at {formatClock(run?.end ?? 0)}. Until you answer, the rest of the day plans as if it's finished.
 								</span>
 								<span className="ccb-timeline-needs-chips">
-									<button type="button" className="ccb-timeline-chip mod-cta" onClick={() => void tasks.setStatusChar(t.id, "x")}>
+									<button type="button" className="ccb-timeline-chip mod-cta" onClick={() => void tasks.setTaskChar(t, "x")}>
 										Done
 									</button>
 									<button type="button" className="ccb-timeline-chip" onClick={() => void tasks.extendWork(t.id, 0.25)}>
@@ -288,7 +288,7 @@ export function DayTimeline() {
 									<button type="button" className="ccb-timeline-chip" onClick={() => void tasks.extendWork(t.id, 1)}>
 										+1h
 									</button>
-									<button type="button" className="ccb-timeline-chip" onClick={() => void tasks.setStatusChar(t.id, " ")}>
+									<button type="button" className="ccb-timeline-chip" onClick={() => void tasks.setTaskChar(t, " ")}>
 										Paused
 									</button>
 								</span>
@@ -374,7 +374,6 @@ export function DayTimeline() {
 							);
 						}
 						const snap = byId.get(b.task.id);
-						const char = snap ? tasks.charOf(snap.frontmatter) : "";
 						return (
 							<div
 								key={`task-${b.task.id}-${b.part}`}
@@ -386,7 +385,7 @@ export function DayTimeline() {
 									taskPanel.show(b.task.id);
 								}}
 							>
-								<StatusIcon char={char} onPick={(c) => void tasks.setStatusChar(b.task.id, c)} />
+								{snap && <TaskStatusIcon snap={snap} />}
 								<span className="ccb-timeline-main">
 									<span className="ccb-timeline-title">{b.task.title}</span>
 									{!short && (

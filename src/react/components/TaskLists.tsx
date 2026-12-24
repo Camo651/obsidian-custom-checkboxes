@@ -4,14 +4,14 @@ import type { TFile } from "obsidian";
 import { useApp, useServices, useTaskNotes, useTaskPanel } from "../contexts";
 import { useSettings, useVariantMap } from "../hooks/useSettings";
 import type { TaskSnapshot } from "../../tasks/TaskNoteService";
-import { type FieldDef, type ListQuery } from "../../lists/listQuery";
+import { type FieldDef, type ListQuery, isoDay, queryDay } from "../../lists/listQuery";
 import {
 	type ProjectItem,
 	projectFields,
 	taskFields,
 	taskTitle,
 } from "../../lists/fields";
-import { asString, StatusIcon, useTasksVersion } from "./TaskPanel";
+import { asString, TaskStatusIcon, useTasksVersion } from "./TaskPanel";
 import { formatDay, formatDayShort, isPast } from "./DatePicker";
 import { formatEstimate, readEstimate } from "../../tasks/estimate";
 import { ProjectIcon } from "./ProjectChip";
@@ -39,7 +39,7 @@ export function TaskListRow({
 	const variantMap = useVariantMap();
 	const fm = snap.frontmatter;
 	const id = snap.id;
-	const char = tasks.charOf(fm);
+	const char = tasks.charOfTask(snap);
 	const closed = variantMap.get(char)?.completed ?? false;
 	const scheduled = asString(fm.scheduled).slice(0, 10);
 	const completeBy = (asString(fm.completeBy) || asString(fm.due)).slice(0, 10);
@@ -54,7 +54,7 @@ export function TaskListRow({
 	const parentTitle = parent ? plainTitle(parent.title) || parent.file.basename : null;
 	return (
 		<div
-			className={"ccb-list-task" + (closed ? " is-closed" : "") + (menu ? " is-editing" : "")}
+			className={"ccb-list-task" + (closed ? " is-closed" : "") + (snap.instance?.planned ? " is-planned" : "") + (menu ? " is-editing" : "")}
 			{...hold.handlers}
 			onClick={(ev) => {
 				if (hold.fired.current) {
@@ -73,7 +73,7 @@ export function TaskListRow({
 				void app.workspace.getLeaf(false).openFile(snap.file);
 			}}
 		>
-			<StatusIcon char={char} onPick={(c) => void tasks.setStatusChar(id, c)} />
+			<TaskStatusIcon snap={snap} />
 			<div className="ccb-list-task-main">
 			{parentTitle && (
 				<span className="ccb-list-task-parent" title={`Subtask of ${parentTitle}`}>
@@ -149,7 +149,7 @@ function searchTask(tasks: ReturnType<typeof useTaskNotes>) {
 		`${taskTitle(tasks, t)} ${asString(t.frontmatter.project)} ${t.file.basename}`;
 }
 
-export function useTaskItems(): {
+export function useTaskItems(day: string | null): {
 	items: TaskSnapshot[];
 	fields: FieldDef<TaskSnapshot>[];
 	search: (t: TaskSnapshot) => string;
@@ -157,7 +157,8 @@ export function useTaskItems(): {
 	const tasks = useTaskNotes();
 	useSettings();
 	const version = useTasksVersion();
-	const items = useMemo(() => tasks.allTasks(), [tasks, version]);
+	const today = isoDay(new Date());
+	const items = useMemo(() => tasks.tasksForList(day), [tasks, version, day, today]);
 	const fields = useMemo(() => taskFields(tasks), [tasks, version]);
 	const search = useMemo(() => searchTask(tasks), [tasks, version]);
 	return { items, fields, search };
@@ -182,9 +183,7 @@ export function TaskList({
 	newTask,
 	compact = true,
 	title,
-	exclude,
 }: {
-	exclude?: Set<string>;
 	query: ListQuery;
 	onQueryChange?: (q: ListQuery) => void;
 	noteDate?: string | null;
@@ -194,12 +193,8 @@ export function TaskList({
 	title?: string;
 }) {
 	const services = useServices();
-	const all = useTaskItems();
-	const { fields, search } = all;
-	const items = useMemo(
-		() => (exclude && exclude.size ? all.items.filter((t) => !exclude.has(t.file.path)) : all.items),
-		[all.items, exclude],
-	);
+	const all = useTaskItems(queryDay(query, { today: isoDay(new Date()), noteDate }));
+	const { items, fields, search } = all;
 	const groupedByProject = query.group === "project";
 	const newButton = newTask ? (
 		<button

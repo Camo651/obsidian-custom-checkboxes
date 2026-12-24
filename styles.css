@@ -1998,6 +1998,15 @@ body .modal-container.ccb-drawer.has-keyboard .modal.ccb-new-task-modal {
   text-decoration: line-through;
 }
 
+.ccb-list-task.is-planned .ccb-list-task-title {
+  color: var(--text-muted);
+}
+
+.ccb-status-icon.is-planned {
+  cursor: default;
+  opacity: 0.4;
+}
+
 .ccb-list-task {
   flex-wrap: nowrap;
 }

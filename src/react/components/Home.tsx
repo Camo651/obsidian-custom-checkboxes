@@ -133,16 +133,23 @@ export function Home({
 	const today = isoDay(new Date());
 
 	const data = useMemo(() => {
-		const all = tasks.allTasks();
+		const all = tasks.tasksForList(null);
 		const closed = new Set(
 			tasks.variants().filter((v) => v.completed).map((v) => v.character),
 		);
-		const char = (t: TaskSnapshot) => tasks.charOf(t.frontmatter);
+		const char = (t: TaskSnapshot) => tasks.charOfTask(t);
 		const day = (v: unknown) => asString(v).slice(0, 10);
 		const suggestions = all.filter((t) => char(t) === "+");
 		const doing = all.filter((t) => char(t) === "/");
 		const review = all.filter((t) => char(t) === "p");
+		const onToday = new Map(
+			tasks
+				.tasksForList(today)
+				.filter((t) => t.instance)
+				.map((t) => [t.id, t]),
+		);
 		const todayList = all
+			.map((t) => onToday.get(t.id) ?? t)
 			.filter((t) => {
 				const c = char(t);
 				if (closed.has(c) || c === "/" || c === "+") return false;

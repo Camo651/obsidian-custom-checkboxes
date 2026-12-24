@@ -1,7 +1,9 @@
 import { type App, TFile } from "obsidian";
-import type { TaskNoteService } from "./TaskNoteService";
+import type { TaskNoteService, TaskSnapshot } from "./TaskNoteService";
 import { localDate } from "./TaskNoteService";
 import type { WriteMeta } from "../history/HistoryService";
+import { taskFields } from "../lists/fields";
+import { dayBlockShows } from "../lists/readBlock";
 import {
 	childEnd,
 	childIndent,
@@ -20,10 +22,12 @@ import {
 	currentOccurrence,
 	dueOn,
 	formatEntry,
+	instanceOn,
 	isFinished,
 	lineChar,
 	lineOccurrence,
 	nextDue,
+	nextInstance,
 	normalizeRule,
 	openOccurrence,
 	parseSeries,
@@ -104,23 +108,53 @@ export class RecurrenceService {
 		return nextDue(series, this.today(), this.closed);
 	}
 
+	listRow(t: TaskSnapshot, day: string | null): TaskSnapshot | null {
+		const series = parseSeries(t.frontmatter);
+		if (!series) return t;
+		const instance = day
+			? instanceOn(series, day, this.today(), this.closed)
+			: nextInstance(series, this.today(), this.closed);
+		if (!instance) return day ? null : t;
+		return {
+			...t,
+			frontmatter: { ...t.frontmatter, scheduled: day ?? instance.occurrence },
+			instance,
+		};
+	}
+
+	private inDayBlock(lines: string[], task: TaskSnapshot, date: string): boolean {
+		const row = this.listRow(task, date);
+		if (!row) return false;
+		return dayBlockShows(lines, row, taskFields(this.tasks), {
+			today: this.today(),
+			noteDate: date,
+		});
+	}
+
 	private serial(fn: () => Promise<void>): Promise<void> {
 		const next = this.running.then(fn, fn);
 		this.running = next.catch((e) => console.error("custom-checkboxes recurrence", e));
 		return this.running;
 	}
 
-	async setInstanceChar(id: string, char: string, date: string | null): Promise<void> {
+	async setInstanceChar(
+		id: string,
+		char: string,
+		date: string | null,
+		occurrence: string | null = null,
+	): Promise<void> {
 		const series = this.series(id);
 		const file = this.tasks.getFile(id);
 		if (!series || !file) return;
 		const today = this.today();
-		const occ = date
-			? lineOccurrence(series, date, this.closed)
-			: currentOccurrence(series, today, this.closed);
+		const occ =
+			occurrence ??
+			(date
+				? lineOccurrence(series, date, this.closed)
+				: currentOccurrence(series, today, this.closed));
 		if (!occ) return;
 		const clean = char === " " ? "" : char;
-		this.overrides.set(`${id}|${date ?? ""}`, clean);
+		if (!occurrence) this.overrides.set(`${id}|${date ?? ""}`, clean);
 		this.tasks.notify();
 		const instances = withEntry(series, occ, clean, today);
 		await this.writeInstances(file, series, instances);
@@ -249,11 +283,13 @@ export class RecurrenceService {
 		return body ? [head, ...indentBody(body, "\t")] : [head];
 	}
 
-	private async addLine(id: string, file: TFile, date: string): Promise<void> {
+	private async addLine(task: TaskSnapshot, file: TFile, date: string): Promise<void> {
+		const id = task.id;
 		const block = await this.lineBlock(id);
 		if (!block.length) return;
 		await this.tasks.editLines(file, (lines) => {
 			if (this.lineIndex(lines, id, date) >= 0) return null;
+			if (this.inDayBlock(lines, task, date)) return null;
 			return this.tasks.insertIntoTodo(lines, block);
 		});
 	}
@@ -279,15 +315,16 @@ export class RecurrenceService {
 	}
 
 	async reconcile(id: string, prune = true): Promise<void> {
-		const series = this.series(id);
-		if (!series) return;
+		const task = this.tasks.getTask(id);
+		const series = parseSeries(task?.frontmatter);
+		if (!task || !series) return;
 		const today = this.today();
 		const linked = new Map(this.dailyNotesLinking(id).map((x) => [x.date, x.file]));
 		for (const { file, date } of this.dailyNotes()) {
 			if (date < today) continue;
 			const want = dueOn(series, date, today, this.closed);
 			const has = linked.has(date);
-			if (want && !has) await this.addLine(id, file, date);
+			if (want && !has) await this.addLine(task, file, date);
 			if (prune && !want && has && this.isOpenOn(series, date)) {
 				const entry = series.instances.find(
 					(e) => e.occurrence === date || e.date === date,
@@ -295,16 +332,17 @@ export class RecurrenceService {
 				if (!entry) await this.removeLine(id, file, date);
 			}
 		}
-		await this.carry(id, series, today, linked);
+		await this.carry(task, series, today, linked);
 	}
 
 	private async carry(
-		id: string,
+		task: TaskSnapshot,
 		series: Series,
 		today: string,
 		linked: Map<string, TFile>,
 	): Promise<void> {
 		if (series.mode === "fixed" || series.status !== "active") return;
+		const id = task.id;
 		const open = openOccurrence(series, this.closed);
 		if (!open || open > today) return;
 		const todayFile = this.app.vault.getAbstractFileByPath(
@@ -322,9 +360,10 @@ export class RecurrenceService {
 		await this.tasks.editLines(todayFile, (lines) => {
 			if (this.lineIndex(lines, id, today) >= 0) return null;
 			if (!moved.length) return null;
+			if (moved.length === 1 && this.inDayBlock(lines, task, today)) return null;
 			return this.tasks.insertIntoTodo(lines, moved);
 		});
-		if (!moved.length) await this.addLine(id, todayFile, today);
+		if (!moved.length) await this.addLine(task, todayFile, today);
 	}
 
 	private async sortIn(id: string, date: string): Promise<void> {
@@ -348,16 +387,17 @@ export class RecurrenceService {
 		if (date < today) return;
 		await this.serial(async () => {
 			for (const id of this.recurringIds()) {
-				const series = this.series(id);
-				if (!series) continue;
+				const task = this.tasks.getTask(id);
+				const series = parseSeries(task?.frontmatter);
+				if (!task || !series) continue;
 				if (dueOn(series, date, today, this.closed)) {
-					await this.addLine(id, file, date);
+					await this.addLine(task, file, date);
 				}
 				if (date === today) {
 					const linked = new Map(
 						this.dailyNotesLinking(id).map((x) => [x.date, x.file]),
 					);
-					await this.carry(id, series, today, linked);
+					await this.carry(task, series, today, linked);
 				}
 			}
 		});
@@ -386,6 +426,8 @@ export class RecurrenceService {
 	}
 
 	tick(): void {
-		if (this.today() !== this.lastDay) void this.dailyPass();
+		if (this.today() === this.lastDay) return;
+		this.tasks.notify();
+		void this.dailyPass();
 	}
 }

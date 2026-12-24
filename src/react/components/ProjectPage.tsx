@@ -8,7 +8,7 @@ import { DatePicker, formatDay, isPast } from "./DatePicker";
 import {
 	asString,
 	RenderedText,
-	StatusIcon,
+	TaskStatusIcon,
 	useTasksVersion,
 } from "./TaskPanel";
 import { ProjectChip, ProjectIcon } from "./ProjectChip";
@@ -280,7 +280,7 @@ function TaskLine({ snap }: { snap: TaskSnapshot }) {
 	const variantMap = useVariantMap();
 	const fm = snap.frontmatter;
 	const id = snap.id;
-	const char = tasks.charOf(fm);
+	const char = tasks.charOfTask(snap);
 	const closed = variantMap.get(char)?.completed ?? false;
 	const scheduled = asString(fm.scheduled);
 	const completeBy = asString(fm.completeBy) || asString(fm.due);
@@ -297,7 +297,7 @@ function TaskLine({ snap }: { snap: TaskSnapshot }) {
 				panel.show(id);
 			}}
 		>
-			<StatusIcon char={char} onPick={(c) => void tasks.setStatusChar(id, c)} />
+			<TaskStatusIcon snap={snap} />
 			<span className="ccb-project-task-title">
 				{plainTitle(asString(fm.title) || snap.file.basename)}
 			</span>
@@ -346,8 +346,9 @@ export function TasksTab({
 	const variantMap = useVariantMap();
 	const [toggled, setToggled] = useState<Set<string>>(new Set());
 	const groups = new Map<string, TaskSnapshot[]>();
-	for (const t of all) {
-		const c = tasks.charOf(t.frontmatter);
+	for (const task of all) {
+		const t = tasks.recurrence.listRow(task, null) ?? task;
+		const c = tasks.charOfTask(t);
 		if (!groups.has(c)) groups.set(c, []);
 		groups.get(c)!.push(t);
 	}

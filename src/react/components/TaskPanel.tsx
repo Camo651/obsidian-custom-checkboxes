@@ -174,6 +174,20 @@ export function StatusIcon({
 	);
 }
 
+export function TaskStatusIcon({ snap }: { snap: TaskSnapshot }) {
+	const tasks = useTaskNotes();
+	const variantMap = useVariantMap();
+	const char = tasks.charOfTask(snap);
+	if (snap.instance?.planned) {
+		return (
+			<span className="ccb-status-icon is-planned" title="Opens once the one before it is done">
+				<CheckboxIcon char={char} variant={variantMap.get(char)} interactive={false} />
+			</span>
+		);
+	}
+	return <StatusIcon char={char} onPick={(c) => void tasks.setTaskChar(snap, c)} />;
+}
+
 function ReasonField({
 	value,
 	placeholder,
