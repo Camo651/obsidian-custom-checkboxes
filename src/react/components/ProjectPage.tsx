@@ -14,6 +14,7 @@ import {
 import { ProjectChip, ProjectIcon } from "./ProjectChip";
 import { Icon, Prop } from "./Props";
 import { ProjectTree } from "./ProjectTree";
+import { useTaskHoldMenu } from "./TaskLists";
 import { plainTitle } from "../../tasks/taskLine";
 import {
 	PROJECT_STATUSES,
@@ -289,10 +290,13 @@ function TaskLine({ snap }: { snap: TaskSnapshot }) {
 		tasks
 			.blockersOf(id)
 			.some((b) => !(variantMap.get(b.char)?.completed ?? false));
+	const hold = useTaskHoldMenu(snap);
 	return (
 		<div
-			className={"ccb-project-task" + (closed ? " is-closed" : "")}
+			className={"ccb-project-task" + (closed ? " is-closed" : "") + (hold.open ? " is-editing" : "")}
+			{...hold.handlers}
 			onClick={(ev) => {
+				if (hold.consumeClick()) return;
 				if ((ev.target as Element).closest(".ccb-status-icon")) return;
 				panel.show(id);
 			}}
@@ -327,6 +331,7 @@ function TaskLine({ snap }: { snap: TaskSnapshot }) {
 					</span>
 				)}
 			</span>
+			{hold.menu}
 		</div>
 	);
 }
