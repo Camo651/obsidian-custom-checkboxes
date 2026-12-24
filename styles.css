@@ -2344,13 +2344,15 @@ body .modal-container.ccb-drawer.has-keyboard .modal.ccb-new-task-modal {
   height: calc(40px + env(safe-area-inset-bottom, 0px));
 }
 
-.ccb-list-task {
+.ccb-list-task,
+.ccb-project-task {
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
 }
 
-.ccb-list-task.is-editing {
+.ccb-list-task.is-editing,
+.ccb-project-task.is-editing {
   background: var(--background-modifier-hover);
 }
 

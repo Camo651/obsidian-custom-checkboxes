@@ -24,6 +24,49 @@ import { type QuickEditAt, taskMenuEntries, useQuickEditTrigger } from "./TaskQu
 import { CascadeMenu } from "./CascadeMenu";
 import { DragMenu } from "./DragMenu";
 
+export function useTaskHoldMenu(snap: TaskSnapshot) {
+	const app = useApp();
+	const tasks = useTaskNotes();
+	const panel = useTaskPanel();
+	const settings = useSettings();
+	const [at, setAt] = useState<(QuickEditAt & { drag: boolean; mouse: boolean }) | null>(null);
+	const hold = useQuickEditTrigger((pos, drag, mouse) => setAt({ ...pos, drag, mouse }));
+	const id = snap.id;
+	let menu = null;
+	if (at) {
+		const entries = taskMenuEntries({
+			app,
+			tasks,
+			settings,
+			snap,
+			showPanel: () => panel.show(id),
+			clearPanelIf: () => {
+				if (panel.getCurrent()?.id === id) panel.set(null);
+			},
+		});
+		const Menu = at.mouse ? CascadeMenu : DragMenu;
+		menu = (
+			<Menu
+				x={at.x}
+				y={at.y}
+				dragMode={at.drag}
+				onClose={() => setAt(null)}
+				entries={entries}
+			/>
+		);
+	}
+	return {
+		handlers: hold.handlers,
+		open: at != null,
+		menu,
+		consumeClick: () => {
+			if (!hold.fired.current) return false;
+			hold.fired.current = false;
+			return true;
+		},
+	};
+}
+
 export function TaskListRow({
 	snap,
 	showProject,
@@ -48,19 +91,15 @@ export function TaskListRow({
 		? tasks.resolveProject(fm.project, snap.file.path)
 		: null;
 	const parent = tasks.parentTaskOf(id);
-	const [menu, setMenu] = useState<(QuickEditAt & { drag: boolean; mouse: boolean }) | null>(null);
-	const settings = useSettings();
-	const hold = useQuickEditTrigger((at, drag, mouse) => setMenu({ ...at, drag, mouse }));
+	const hold = useTaskHoldMenu(snap);
+	const menu = hold.open;
 	const parentTitle = parent ? plainTitle(parent.title) || parent.file.basename : null;
 	return (
 		<div
 			className={"ccb-list-task" + (closed ? " is-closed" : "") + (snap.instance?.planned ? " is-planned" : "") + (menu ? " is-editing" : "")}
 			{...hold.handlers}
 			onClick={(ev) => {
-				if (hold.fired.current) {
-					hold.fired.current = false;
-					return;
-				}
+				if (hold.consumeClick()) return;
 				if ((ev.target as Element).closest(".ccb-status-icon, .ccb-list-task-project")) return;
 				if (ev.metaKey || ev.ctrlKey) {
 					void app.workspace.getLeaf("tab").openFile(snap.file);
@@ -117,29 +156,7 @@ export function TaskListRow({
 			</span>
 			</div>
 			</div>
-			{menu &&
-				(() => {
-					const entries = taskMenuEntries({
-						app,
-						tasks,
-						settings,
-						snap,
-						showPanel: () => panel.show(id),
-						clearPanelIf: () => {
-							if (panel.getCurrent()?.id === id) panel.set(null);
-						},
-					});
-					const Menu = menu.mouse ? CascadeMenu : DragMenu;
-					return (
-						<Menu
-							x={menu.x}
-							y={menu.y}
-							dragMode={menu.drag}
-							onClose={() => setMenu(null)}
-							entries={entries}
-						/>
-					);
-				})()}
+			{hold.menu}
 		</div>
 	);
 }
