@@ -1,6 +1,6 @@
 import { type HistoryEvent, type Props, applyChange, changesState, orderEvents } from "./log";
 import { formatEstimate, readEstimate } from "../tasks/estimate";
-import { parseEntry } from "../tasks/recurrence";
+import { parseEntry, parsePause } from "../tasks/recurrence";
 
 export interface TimelineItem {
 	text: string;
@@ -226,6 +226,12 @@ function describeGroup(
 			}
 			if (closing.some((c) => c?.occurrence === entry.occurrence)) return null;
 			return { text: "Reopened", value: label(entry.occurrence) };
+		}
+		if (field === "recurrencePauses" && e.do !== "set") {
+			const pause = parsePause(e.value);
+			if (!pause) return null;
+			const span = pause.from === pause.to ? label(pause.from) : `${label(pause.from)} to ${label(pause.to)}`;
+			return { text: e.do === "add" ? "Paused for" : "Pause removed for", value: span };
 		}
 		if (field === "scheduled") {
 			const from = day(e.from);

@@ -11,6 +11,11 @@ export interface InstanceEntry {
 	date: string;
 }
 
+export interface Pause {
+	from: string;
+	to: string;
+}
+
 export interface Series {
 	rule: string;
 	mode: RecurrenceMode;
@@ -18,12 +23,14 @@ export interface Series {
 	end: string | null;
 	status: SeriesStatus;
 	instances: InstanceEntry[];
+	pauses: Pause[];
 }
 
 export type ClosedTest = (char: string) => boolean;
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ENTRY_RE = /^(\d{4}-\d{2}-\d{2})\s+(\S)(?:\s+(\d{4}-\d{2}-\d{2}))?\s*$/;
+const PAUSE_RE = /^(\d{4}-\d{2}-\d{2})\s+(?:to\s+)?(\d{4}-\d{2}-\d{2})$/;
 const MAX_SCAN = 5000;
 
 export function isDate(v: unknown): v is string {
@@ -72,6 +79,39 @@ export function formatEntry(e: InstanceEntry): string {
 	return `${e.occurrence} ${e.char} ${e.date}`;
 }
 
+export function parsePause(raw: unknown): Pause | null {
+	const day = typeof raw === "string" ? raw.trim() : raw;
+	const m = typeof day === "string" ? PAUSE_RE.exec(day) : null;
+	if (m) return m[2] < m[1] ? { from: m[2], to: m[1] } : { from: m[1], to: m[2] };
+	if (isDate(day) || day instanceof Date) {
+		const date = dateValue(day);
+		return date ? { from: date, to: date } : null;
+	}
+	return null;
+}
+
+export function formatPause(p: Pause): string {
+	return `${p.from} to ${p.to}`;
+}
+
+export function readPauses(raw: unknown): Pause[] {
+	const list = Array.isArray(raw) ? raw : raw == null ? [] : [raw];
+	return list
+		.map(parsePause)
+		.filter((p): p is Pause => p != null)
+		.sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
+}
+
+export function pauseOn(series: Series, day: string): Pause | null {
+	return series.pauses.find((p) => p.from <= day && day <= p.to) ?? null;
+}
+
+export function resumeDay(series: Series, day: string): string {
+	let out = day;
+	for (let p = pauseOn(series, out); p; p = pauseOn(series, out)) out = addDays(p.to, 1);
+	return out;
+}
+
 export function isRecurring(fm: Record<string, unknown> | null | undefined): boolean {
 	return typeof fm?.recurrence === "string" && fm.recurrence.trim() !== "";
 }
@@ -106,7 +146,8 @@ export function parseSeries(fm: Record<string, unknown> | null | undefined): Ser
 	const instances = list
 		.map(parseEntry)
 		.filter((e): e is InstanceEntry => e != null);
-	return { rule, mode, start, end, status, instances };
+	const pauses = readPauses(fm.recurrencePauses);
+	return { rule, mode, start, end, status, instances, pauses };
 }
 
 export function ruleOptions(rule: string): Partial<Options> | null {
@@ -151,6 +192,18 @@ export function firstOccurrenceAfter(
 	return iso;
 }
 
+export function firstActiveAfter(
+	series: Series,
+	date: string,
+	inclusive: boolean,
+): string | null {
+	let occ = firstOccurrenceAfter(series, date, inclusive);
+	while (occ && pauseOn(series, occ)) {
+		occ = firstOccurrenceAfter(series, resumeDay(series, occ), true);
+	}
+	return occ;
+}
+
 export function stepAfter(rule: string, date: string): string {
 	const opts = ruleOptions(rule);
 	const n = Math.max(1, opts?.interval ?? 1);
@@ -184,19 +237,25 @@ export function openOccurrence(series: Series, closed: ClosedTest): string | nul
 	if (series.mode === "rolling") {
 		const limit = countLimit(series);
 		if (limit != null && done.length >= limit) return null;
-		if (done.length === 0) return firstOccurrenceAfter(series, series.start, true);
-		const last = done.reduce((a, e) => (e.date > a ? e.date : a), "");
-		const next = stepAfter(series.rule, last);
-		if (series.end && next > series.end) return null;
-		return next < series.start ? series.start : next;
+		let next: string | null;
+		if (done.length === 0) {
+			next = firstOccurrenceAfter(series, series.start, true);
+		} else {
+			const last = done.reduce((a, e) => (e.date > a ? e.date : a), "");
+			next = stepAfter(series.rule, last);
+			if (next < series.start) next = series.start;
+		}
+		if (!next) return null;
+		next = resumeDay(series, next);
+		return series.end && next > series.end ? null : next;
 	}
-	if (done.length === 0) return firstOccurrenceAfter(series, series.start, true);
+	if (done.length === 0) return firstActiveAfter(series, series.start, true);
 	let mark = "";
 	for (const e of done) {
 		if (e.date > mark) mark = e.date;
 		if (e.occurrence > mark) mark = e.occurrence;
 	}
-	return firstOccurrenceAfter(series, mark, false);
+	return firstActiveAfter(series, mark, false);
 }
 
 export function entryFor(series: Series, occurrence: string): InstanceEntry | null {
@@ -235,18 +294,24 @@ export function currentOccurrence(
 	closed: ClosedTest,
 ): string | null {
 	if (series.mode !== "fixed") return openOccurrence(series, closed);
-	if (isOccurrence(series, today)) return today;
+	if (isOccurrence(series, today) && !pauseOn(series, today)) return today;
 	return nextDue(series, today, closed);
 }
 
 export function nextDue(series: Series, today: string, closed: ClosedTest): string | null {
 	if (series.status !== "active") return null;
-	if (series.mode !== "fixed") return openOccurrence(series, closed);
+	if (series.mode !== "fixed") {
+		const open = openOccurrence(series, closed);
+		if (!open || open > today) return open;
+		const back = resumeDay(series, today);
+		if (back === today) return open;
+		return series.end && back > series.end ? null : back;
+	}
 	const done = new Set(resolved(series, closed).map((e) => e.occurrence));
 	let from = today < series.start ? series.start : today;
 	let inclusive = true;
 	for (let i = 0; i < MAX_SCAN; i++) {
-		const occ = firstOccurrenceAfter(series, from, inclusive);
+		const occ = firstActiveAfter(series, from, inclusive);
 		if (!occ) return null;
 		if (!done.has(occ)) return occ;
 		from = occ;
@@ -262,7 +327,7 @@ export function dueOn(
 	closed: ClosedTest,
 ): boolean {
 	if (series.status !== "active") return false;
-	if (day < series.start) return false;
+	if (day < series.start || pauseOn(series, day)) return false;
 	if (series.mode === "fixed") {
 		if (series.end && day > series.end) return false;
 		return isOccurrence(series, day);
@@ -270,7 +335,7 @@ export function dueOn(
 	const open = openOccurrence(series, closed);
 	if (!open) return false;
 	if (day === today) return open <= today;
-	if (day > today) return day === open;
+	if (day > today) return day === nextDue(series, today, closed);
 	return false;
 }
 
@@ -294,6 +359,7 @@ export function instanceOn(
 	if (series.mode === "fixed") {
 		if (entryFor(series, day)) return at(day);
 		if (series.status !== "active" && day >= today) return null;
+		if (pauseOn(series, day)) return null;
 		return isOccurrence(series, day) ? at(day) : null;
 	}
 	const done = resolved(series, closed)
@@ -303,9 +369,9 @@ export function instanceOn(
 		.pop();
 	if (done) return at(done);
 	const open = openOccurrence(series, closed);
-	if (!open || day < today) return null;
+	if (!open || day < today || pauseOn(series, day)) return null;
 	if (day === today) return open <= today ? at(open) : null;
-	if (day === open) return at(open);
+	if (day === nextDue(series, today, closed)) return at(open);
 	return series.mode === "carry" && day > open && isOccurrence(series, day)
 		? at(day, true)
 		: null;
@@ -318,7 +384,8 @@ export function nextInstance(
 ): TaskInstance | null {
 	const due = nextDue(series, today, closed);
 	if (!due) return null;
-	return { occurrence: due, char: entryFor(series, due)?.char ?? "", planned: false };
+	const occurrence = series.mode === "fixed" ? due : (openOccurrence(series, closed) ?? due);
+	return { occurrence, char: entryFor(series, occurrence)?.char ?? "", planned: false };
 }
 
 export function withEntry(
@@ -345,7 +412,7 @@ export function isFinished(series: Series, today: string, closed: ClosedTest): b
 	if (after) return false;
 	const all = occurrencesBetween(series, series.start, today);
 	const done = new Set(resolved(series, closed).map((e) => e.occurrence));
-	return all.every((o) => done.has(o));
+	return all.every((o) => done.has(o) || pauseOn(series, o) != null);
 }
 
 export function streak(series: Series, closed: ClosedTest): number {
@@ -360,8 +427,8 @@ export function streak(series: Series, closed: ClosedTest): number {
 	const set = new Set(done);
 	let n = 0;
 	for (const o of occs) {
-		if (!set.has(o)) break;
-		n++;
+		if (set.has(o)) n++;
+		else if (!pauseOn(series, o)) break;
 	}
 	return n;
 }

@@ -5,13 +5,16 @@ import {
 	DAY_CODES,
 	DAY_SHORT,
 	MONTHS,
+	type Pause,
 	type RecurrenceMode,
 	RECURRENCE_MODES,
 	describeMode,
 	describeRule,
 	isDate,
-	occurrencesBetween,
+	addDays,
 	addMonths,
+	firstActiveAfter,
+	readPauses,
 	ruleOptions,
 	toUtc,
 	weekdayCode,
@@ -32,6 +35,7 @@ interface Draft {
 	endKind: EndKind;
 	until: string;
 	count: number;
+	pauses: Pause[];
 }
 
 const FREQ_UNITS: Record<Freq, string> = {
@@ -96,6 +100,7 @@ export function draftFrom(
 		endKind: opts?.count ? "count" : until ? "until" : "never",
 		until,
 		count: opts?.count ?? 10,
+		pauses: readPauses(fm.recurrencePauses),
 	};
 }
 
@@ -123,6 +128,7 @@ export class RecurrenceModal extends Modal {
 	private draft: Draft;
 	private preview!: HTMLElement;
 	private body!: HTMLElement;
+	private addedPause = false;
 
 	constructor(
 		app: App,
@@ -174,6 +180,8 @@ export class RecurrenceModal extends Modal {
 						mode: d.mode,
 						start: d.start,
 						end: d.endKind === "until" && isDate(d.until) ? d.until : null,
+						pauses: this.validPauses(),
+						resume: this.addedPause && d.pauses.some((p) => this.isCurrent(p)),
 					});
 					this.close();
 				}),
@@ -182,6 +190,64 @@ export class RecurrenceModal extends Modal {
 
 	onClose(): void {
 		this.contentEl.empty();
+	}
+
+	private validPauses(): Pause[] {
+		return readPauses(
+			this.draft.pauses
+				.filter((p) => isDate(p.from) && isDate(p.to))
+				.map((p) => `${p.from} to ${p.to}`),
+		);
+	}
+
+	private isCurrent(p: Pause): boolean {
+		return !(isDate(p.from) && isDate(p.to)) || p.from >= this.today || p.to >= this.today;
+	}
+
+	private setPause(i: number, patch: Partial<Pause>): void {
+		const pauses = this.draft.pauses.map((p, j) => (j === i ? { ...p, ...patch } : p));
+		this.draft = { ...this.draft, pauses };
+		this.renderPreview();
+	}
+
+	private renderPauses(el: HTMLElement): void {
+		const pauses = this.draft.pauses;
+		const head = new Setting(el)
+			.setName("Paused dates")
+			.setDesc(
+				this.paused && this.addedPause
+					? "Saving replaces the open-ended pause with these dates."
+					: "Nothing is due on these days, first and last included.",
+			);
+		head.addButton((b) =>
+			b.setButtonText("Add dates").onClick(() => {
+				this.addedPause = true;
+				this.update({
+					pauses: [...pauses, { from: this.today, to: addDays(this.today, 6) }],
+				});
+			}),
+		);
+		pauses.forEach((p, i) => {
+			if (!this.isCurrent(p)) return;
+			const row = new Setting(el).setClass("ccb-recurrence-pause");
+			row.addText((t) => {
+				t.inputEl.type = "date";
+				t.inputEl.setAttr("aria-label", "Paused from");
+				t.setValue(p.from).onChange((v) => this.setPause(i, { from: v }));
+			});
+			row.controlEl.createSpan({ cls: "ccb-task-muted", text: "to" });
+			row.addText((t) => {
+				t.inputEl.type = "date";
+				t.inputEl.setAttr("aria-label", "Paused to");
+				t.setValue(p.to).onChange((v) => this.setPause(i, { to: v }));
+			});
+			row.addExtraButton((b) =>
+				b
+					.setIcon("x")
+					.setTooltip("Remove this pause")
+					.onClick(() => this.update({ pauses: pauses.filter((_, j) => j !== i) })),
+			);
+		});
 	}
 
 	private update(patch: Partial<Draft>): void {
@@ -298,6 +364,8 @@ export class RecurrenceModal extends Modal {
 				dd.setValue(d.mode).onChange((v) => this.update({ mode: v as RecurrenceMode }));
 			});
 
+		this.renderPauses(el);
+
 		this.renderPreview();
 	}
 
@@ -311,9 +379,16 @@ export class RecurrenceModal extends Modal {
 			end: d.endKind === "until" && isDate(d.until) ? d.until : null,
 			status: "active" as const,
 			instances: [],
+			pauses: this.validPauses(),
 		};
 		const from = d.start > this.today ? d.start : this.today;
-		const next = occurrencesBetween(series, from, addMonths(from, 24)).slice(0, 4);
+		const until = addMonths(from, 24);
+		const next: string[] = [];
+		let occ = firstActiveAfter(series, from, true);
+		while (occ && occ <= until && next.length < 4) {
+			next.push(occ);
+			occ = firstActiveAfter(series, occ, false);
+		}
 		this.preview.empty();
 		this.preview.createDiv({ cls: "ccb-recurrence-summary", text: describeRule(rule) });
 		this.preview.createDiv({

@@ -1395,6 +1395,27 @@ body.ccb-shift .cm-line.ccb-plain-task .ccb-checkbox:hover {
 	width: 64px;
 }
 
+.ccb-recurrence-pause {
+	border-top: none;
+	padding-top: 0;
+}
+
+.is-phone .ccb-recurrence-pause .setting-item-control {
+	gap: 6px;
+}
+
+.is-phone .ccb-recurrence-pause input[type="date"] {
+	flex: 1 1 0;
+	min-width: 0;
+	width: 0;
+	padding-inline: 8px;
+	font-size: var(--font-ui-small);
+}
+
+.is-phone .ccb-recurrence-pause input[type="date"]::-webkit-calendar-picker-indicator {
+	display: none;
+}
+
 .ccb-recurrence-preview {
 	margin: 12px 0 4px;
 	padding: 8px 12px;
