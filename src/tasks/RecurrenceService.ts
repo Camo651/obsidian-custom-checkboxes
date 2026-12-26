@@ -17,11 +17,13 @@ import {
 import {
 	type ClosedTest,
 	type InstanceEntry,
+	type Pause,
 	type RecurrenceMode,
 	type Series,
 	currentOccurrence,
 	dueOn,
 	formatEntry,
+	formatPause,
 	instanceOn,
 	isFinished,
 	lineChar,
@@ -31,6 +33,7 @@ import {
 	normalizeRule,
 	openOccurrence,
 	parseSeries,
+	pauseOn,
 	withEntry,
 } from "./recurrence";
 
@@ -39,6 +42,8 @@ export interface RecurrenceSettings {
 	mode: RecurrenceMode;
 	start: string;
 	end: string | null;
+	pauses: Pause[];
+	resume?: boolean;
 }
 
 export class RecurrenceService {
@@ -117,7 +122,10 @@ export class RecurrenceService {
 		if (!instance) return day ? null : t;
 		return {
 			...t,
-			frontmatter: { ...t.frontmatter, scheduled: day ?? instance.occurrence },
+			frontmatter: {
+				...t.frontmatter,
+				scheduled: day ?? nextDue(series, this.today(), this.closed),
+			},
 			instance,
 		};
 	}
@@ -190,6 +198,7 @@ export class RecurrenceService {
 				delete front.recurrenceMode;
 				delete front.recurrenceStart;
 				delete front.recurrenceEnd;
+				delete front.recurrencePauses;
 				delete front.instances;
 				if (["active", "paused", "ended"].includes(String(front.status))) {
 					front.status = "open";
@@ -207,6 +216,9 @@ export class RecurrenceService {
 			front.recurrenceMode = settings.mode;
 			front.recurrenceStart = settings.start;
 			front.recurrenceEnd = settings.end ?? null;
+			if (settings.pauses.length) front.recurrencePauses = settings.pauses.map(formatPause);
+			else delete front.recurrencePauses;
+			if (settings.resume && front.status === "paused") front.status = "active";
 			if (!Array.isArray(front.instances)) front.instances = [];
 			if (!wasRecurring || !["active", "paused", "ended"].includes(String(front.status))) {
 				front.status = "active";
@@ -344,7 +356,7 @@ export class RecurrenceService {
 		if (series.mode === "fixed" || series.status !== "active") return;
 		const id = task.id;
 		const open = openOccurrence(series, this.closed);
-		if (!open || open > today) return;
+		if (!open || open > today || pauseOn(series, today)) return;
 		const todayFile = this.app.vault.getAbstractFileByPath(
 			this.tasks.dailyNotePath(today),
 		);

@@ -35,6 +35,7 @@ import {
 	ProjectPickerModal,
 	TaskPickerModal,
 } from "../../obsidian/pickers";
+import { dayLabel } from "../../history/describe";
 import { RecurrenceModal } from "../../obsidian/recurrenceModal";
 import {
 	describeMode,
@@ -80,6 +81,7 @@ const KNOWN_KEYS = new Set([
 	"recurrenceMode",
 	"recurrenceStart",
 	"recurrenceEnd",
+	"recurrencePauses",
 	"instances",
 ]);
 
@@ -591,6 +593,16 @@ export function TaskDetails({
 									{series.status === "ended" ? " (ended)" : ""}
 								</span>
 								<span className="ccb-task-muted">{describeMode(series.mode)}</span>
+								{series.pauses
+									.filter((p) => p.to >= localDate())
+									.map((p) => (
+										<span key={`${p.from}-${p.to}`} className="ccb-task-muted">
+											{p.from <= localDate() ? "Paused" : "Pauses"}{" "}
+											{p.from === p.to
+												? dayLabel(p.from, Date.now())
+												: `${dayLabel(p.from, Date.now())} to ${dayLabel(p.to, Date.now())}`}
+										</span>
+									))}
 							</span>
 						) : (
 							<span className="ccb-task-muted">Doesn't repeat</span>
