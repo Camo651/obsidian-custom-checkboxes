@@ -92,10 +92,23 @@ export class HistoryService {
 
 	parse = (source: string): unknown => parseYaml(source);
 
+	private actor = "user";
+
+	/** Record what changes while `work` runs as someone else's. */
+	async as<T>(actor: string, work: () => Promise<T>): Promise<T> {
+		const before = this.actor;
+		this.actor = actor;
+		try {
+			return await work();
+		} finally {
+			this.actor = before;
+		}
+	}
+
 	newNoteBlock(head: string, name: string): string {
 		if (!this.recording) return "";
 		const front = this.parse(head.replace(/^---\n/, "").replace(/\n---\s*$/, ""));
-		return "\n" + formatBlock(startEvents(toProps(front, name), Date.now(), "user")) + "\n";
+		return "\n" + formatBlock(startEvents(toProps(front, name), Date.now(), this.actor)) + "\n";
 	}
 
 	noteTyped(path: string, inProperties: boolean): void {
@@ -116,7 +129,7 @@ export class HistoryService {
 	): void {
 		if (!this.recording) return;
 		const from = toProps(before, file.basename);
-		const by = meta.by ?? "user";
+		const by = meta.by ?? this.actor;
 		const events = diffProps(from, toProps(after, file.basename)).map((c): QueuedEvent => {
 			const auto = typeof meta.auto === "function" ? meta.auto(c.field as string) : meta.auto;
 			const reason = c.field === "scheduled" || c.field === "status" ? meta.reason : undefined;

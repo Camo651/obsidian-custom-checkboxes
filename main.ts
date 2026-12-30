@@ -30,6 +30,7 @@ import {
 	REVIEW_VIEW_TYPE,
 	WeeklyReviewView,
 } from "./src/obsidian/HomeViews";
+import { Cambot, CAMBOT_VIEW_TYPE, CambotView } from "./src/cambot/CambotView";
 import { TaskNoteService } from "./src/tasks/TaskNoteService";
 import { TaskPanelController } from "./src/tasks/TaskPanelController";
 import { CalendarEvents } from "./src/timeline/events";
@@ -59,6 +60,7 @@ export default class CustomCheckboxesPlugin extends Plugin {
 	private menuRoot: MountedRoot | null = null;
 	private menuHost: HTMLElement | null = null;
 	private projectPages: ProjectPageManager | null = null;
+	private cambot: Cambot | null = null;
 	private projectIcons = new Map<string, string>();
 
 	async onload() {
@@ -73,6 +75,8 @@ export default class CustomCheckboxesPlugin extends Plugin {
 	}
 
 	async onunload() {
+		this.cambot?.destroy();
+		this.cambot = null;
 		this.services?.tasks.history.destroy();
 		await this.services?.settings.flush();
 		this.menuRoot?.unmount();
@@ -190,6 +194,20 @@ export default class CustomCheckboxesPlugin extends Plugin {
 			REVIEW_VIEW_TYPE,
 			(leaf) => new WeeklyReviewView(leaf, this.services!),
 		);
+		const cambot = new Cambot(this.app, tasks, taskPanel);
+		this.cambot = cambot;
+		this.registerView(CAMBOT_VIEW_TYPE, (leaf) => new CambotView(leaf, cambot));
+		this.addRibbonIcon("message-circle", "Talk to Cambot", () => void cambot.show());
+		this.addCommand({
+			id: "talk-to-cambot",
+			name: "Talk to Cambot",
+			callback: () => void cambot.show(),
+		});
+		this.addCommand({
+			id: "undo-cambot",
+			name: "Undo Cambot's last changes",
+			callback: () => void cambot.session.undoLast().then((text) => new Notice(text)),
+		});
 		this.addRibbonIcon("home", "Open homepage", () => void this.openSingleton(HOME_VIEW_TYPE));
 		const takeOverEmpty = () => {
 			if (!this.services?.settings.getState().homepageInNewTabs) return;
