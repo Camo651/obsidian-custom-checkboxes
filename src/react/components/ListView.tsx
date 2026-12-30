@@ -1,5 +1,5 @@
 import { type ReactNode, useMemo, useState } from "react";
-import { Icon } from "obsidian-ui-kit";
+import { Button, Icon, IconButton, SearchBox, Tag, TextButton } from "obsidian-ui-kit";
 import {
 	type FieldDef,
 	type Filter,
@@ -72,16 +72,9 @@ function ValuePicker({
 	return (
 		<div className="ccb-list-multi">
 			{picked.map((p) => (
-				<span key={p} className="ccb-list-chip">
+				<Tag key={p} onRemove={() => onChange(picked.filter((x) => x !== p).join(", "))}>
 					{p}
-					<span
-						className="ccb-list-chip-x"
-						aria-label={`Remove ${p}`}
-						onClick={() => onChange(picked.filter((x) => x !== p).join(", "))}
-					>
-						<Icon name="x" />
-					</span>
-				</span>
+				</Tag>
 			))}
 			{rest.length > 0 && (
 				<select
@@ -260,27 +253,20 @@ function Toolbar<T>({
 	return (
 		<div className="ccb-list-toolbar">
 			<div className="ccb-list-toolbar-row">
-				<div className="ccb-list-search">
-					<Icon name="search" />
-					<input
-						type="search"
-						value={query.search}
-						placeholder={`Search ${noun[1]}`}
-						onChange={(e) => onChange({ ...query, search: e.target.value })}
-					/>
-				</div>
-				<button
-					className={"ccb-list-btn" + (open ? " is-active" : "")}
-					aria-expanded={open}
+				<SearchBox
+					value={query.search}
+					placeholder={`Search ${noun[1]}`}
+					onChange={(search) => onChange({ ...query, search })}
+				/>
+				<Button
+					icon="sliders-horizontal"
+					active={open}
+					badge={query.filters.length}
+					chevron={open ? "open" : "closed"}
 					onClick={() => setOpen(!open)}
 				>
-					<Icon name="sliders-horizontal" />
 					Filter
-					{query.filters.length > 0 && (
-						<span className="ccb-list-badge">{query.filters.length}</span>
-					)}
-					<Icon name="chevron-down" className={"ccb-list-btn-chevron" + (open ? " is-open" : "")} />
-				</button>
+				</Button>
 				<span className="ccb-list-count">
 					{count} {count === 1 ? noun[0] : noun[1]}
 				</span>
@@ -301,10 +287,9 @@ function Toolbar<T>({
 							onRemove={() => setFilters(query.filters.filter((_, j) => j !== i))}
 						/>
 					))}
-					<div className="ccb-list-add-filter" onClick={addFilter}>
-						<Icon name="plus" />
+					<TextButton icon="plus" onClick={addFilter}>
 						Add filter
-					</div>
+					</TextButton>
 					<div className="ccb-list-panel-row">
 						<label className="ccb-list-control">
 							<Icon name="arrow-up-down" />
@@ -331,20 +316,16 @@ function Toolbar<T>({
 								))}
 							</select>
 							{primary && (
-								<span
-									className="clickable-icon ccb-list-dir"
-									aria-label={primary.desc ? "Descending" : "Ascending"}
+								<IconButton
+									icon={primary.desc ? "arrow-down-wide-narrow" : "arrow-up-narrow-wide"}
+									label={primary.desc ? "Descending" : "Ascending"}
 									onClick={() =>
 										onChange({
 											...query,
 											sort: [{ ...primary, desc: !primary.desc }, ...query.sort.slice(1)],
 										})
 									}
-								>
-									<Icon
-										name={primary.desc ? "arrow-down-wide-narrow" : "arrow-up-narrow-wide"}
-									/>
-								</span>
+								/>
 							)}
 						</label>
 						<label className="ccb-list-control">
@@ -555,7 +536,7 @@ export function ListView<T>(props: ListViewProps<T>) {
 							>
 								<Icon name="chevron-down" className="ccb-project-chevron" />
 								<span className="ccb-list-group-name">{g.label}</span>
-								<span className="ccb-list-group-count">{g.items.length}</span>
+								<span className="ccb-count">{g.items.length}</span>
 							</div>
 							{!collapsed && (
 								<Rows items={g.items} rowKey={rowKey} renderRow={renderRow} pageSize={pageSize} />

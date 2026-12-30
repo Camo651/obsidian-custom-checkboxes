@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { TFile } from "obsidian";
-import { Icon, useAutoGrow } from "obsidian-ui-kit";
+import { Chip, ChipRow, useAutoGrow } from "obsidian-ui-kit";
 import { useApp, useTaskNotes } from "../contexts";
 import { useVariantMap } from "../hooks/useSettings";
 import { StatusIcon } from "./TaskPanel";
@@ -190,13 +190,13 @@ export function NewTaskForm({
 				onChange={(v) => (body.current = v)}
 				onSubmit={() => void create()}
 			/>
-			<div className="ccb-new-task-fields">
-				<span className="ccb-new-task-chip">
-					<StatusIcon char={char} onPick={setChar} />
-					<span>{statusName}</span>
-				</span>
-				<span
-					className="ccb-new-task-chip is-clickable"
+			<ChipRow>
+				<Chip iconNode={<StatusIcon char={char} onPick={setChar} />} text={statusName} />
+				<Chip
+					icon="folder-kanban"
+					iconNode={project && <ProjectIcon file={project} />}
+					text={project?.basename ?? null}
+					placeholder="Project"
 					onClick={() =>
 						new ProjectPickerModal(
 							app,
@@ -206,21 +206,11 @@ export function NewTaskForm({
 							"No project",
 						).open()
 					}
-				>
-					{project ? (
-						<>
-							<ProjectIcon file={project} />
-							<span>{project.basename}</span>
-						</>
-					) : (
-						<>
-							<Icon name="folder-kanban" />
-							<span className="ccb-task-muted">Project</span>
-						</>
-					)}
-				</span>
-				<span
-					className="ccb-new-task-chip is-clickable"
+				/>
+				<Chip
+					icon="corner-left-up"
+					text={parent ? parentTitle : null}
+					placeholder="Parent task"
 					onClick={() =>
 						new TaskPickerModal(
 							app,
@@ -230,25 +220,8 @@ export function NewTaskForm({
 							"Pick the parent task",
 						).open()
 					}
-				>
-					<Icon name="corner-left-up" />
-					{parent ? (
-						<span className="ccb-new-task-chip-text">{parentTitle}</span>
-					) : (
-						<span className="ccb-task-muted">Parent task</span>
-					)}
-					{parent && (
-						<span
-							className="ccb-new-task-clear"
-							onClick={(e) => {
-								e.stopPropagation();
-								setParent(null);
-							}}
-						>
-							<Icon name="x" />
-						</span>
-					)}
-				</span>
+					onClear={() => setParent(null)}
+				/>
 				<DatePicker
 					value={scheduled ?? ""}
 					placeholder="Scheduled"
@@ -265,7 +238,7 @@ export function NewTaskForm({
 					onChange={setCompleteBy}
 				/>
 				<EstimatePicker value={estimate} placeholder="Estimate" onChange={setEstimate} />
-			</div>
+			</ChipRow>
 			<div className="ccb-new-task-foot">
 				<div className="ccb-new-task-actions">
 					<label className="ccb-new-task-more">

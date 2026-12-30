@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { type Component, type TFile } from "obsidian";
-import { FieldList, formatDay, Icon, isPast, LabeledField, ProgressBar, StatusPill, type TabItem, Tabs } from "obsidian-ui-kit";
+import { FieldList, formatDay, Icon, isPast, LabeledField, ProgressBar, StatusPill, type TabItem, Tabs, TextButton } from "obsidian-ui-kit";
 import { projectTone } from "../../tasks/projectTone";
 import { useApp, useServices, useTaskNotes, useTaskPanel } from "../contexts";
 import { NewTaskModal } from "../../obsidian/newTaskModal";
@@ -203,8 +203,7 @@ function Overview({
 			<LabeledField label="Part of" icon="folder-tree">
 				<span className="ccb-task-inline">
 					{parent && <ProjectChip file={parent} />}
-					<span
-						className="ccb-task-add"
+					<TextButton
 						onClick={() =>
 							new ProjectPickerModal(app, tasks, file, (p) =>
 								set("parent", p ? tasks.linkTo(p, file.path) : null),
@@ -212,7 +211,7 @@ function Overview({
 						}
 					>
 						{parent ? "Change" : "Add a parent project"}
-					</span>
+					</TextButton>
 					{parent && (
 						<span
 							className="ccb-task-x"
@@ -250,14 +249,13 @@ function Overview({
 				</LabeledField>
 			))}
 			<div className="ccb-fields-foot">
-				<span
-					className="ccb-task-add"
+				<TextButton
 					onClick={() =>
 						state.update({ showRawProperties: !state.showRawProperties })
 					}
 				>
 					{state.showRawProperties ? "Hide raw properties" : "Edit raw properties"}
-				</span>
+				</TextButton>
 			</div>
 		</FieldList>
 	);

@@ -1,6 +1,6 @@
 {
   "name": "obsidian-custom-checkboxes",
-  "version": "1.26.2",
+  "version": "1.27.0",
   "description": "Configure custom checkbox variants with custom SVG icons.",
   "main": "main.js",
   "scripts": {
@@ -29,7 +29,7 @@
     "typescript": "4.7.4"
   },
   "dependencies": {
-    "obsidian-ui-kit": "github:Camo651/obsidian-ui-kit#7cd3ca16259ff70f20acf94f49a61d887595c985",
+    "obsidian-ui-kit": "github:Camo651/obsidian-ui-kit#5dcfa9ce4b85be9f3a127d8cf45b7c4c76aa8c73",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "rrule": "^2.8.1"
