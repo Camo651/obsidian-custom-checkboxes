@@ -1,4 +1,7 @@
 node_modules/
+server/dist/
+volumes/
+.env
 main.js
 /styles.css
 *.log
