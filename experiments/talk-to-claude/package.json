@@ -1,0 +1,7 @@
+{
+  "name": "talk-to-claude-experiment",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node build.mjs", "test": "node test/run.mjs" },
+  "devDependencies": { "yaml": "^2.8.0" }
+}
