@@ -33,7 +33,7 @@ export function TaskPage({
 	const subtasks = tasks.subtasksOf(file);
 	return (
 		<div className="ccb-project-page-head ccb-task-page-head">
-			<div className="ccb-task-header ccb-task-page-title">
+			<div className="ccb-panel-header ccb-task-page-title">
 				<StatusIcon
 					char={tasks.charOf(fm)}
 					onPick={(c) => void tasks.setStatusChar(snap.id, c)}

@@ -1,7 +1,7 @@
 import { plainTitle } from "../../tasks/taskLine";
 import { useMemo, useState } from "react";
 import type { TFile } from "obsidian";
-import { CascadeMenu, formatDay, formatDayShort, HoldMenu, Icon, isPast, NameDialog } from "obsidian-ui-kit";
+import { Button, CascadeMenu, formatDay, formatDayShort, HoldMenu, Icon, isPast, NameDialog } from "obsidian-ui-kit";
 import { useApp, useServices, useTaskNotes, useTaskPanel } from "../contexts";
 import { useSettings, useVariantMap } from "../hooks/useSettings";
 import type { TaskSnapshot } from "../../tasks/TaskNoteService";
@@ -206,8 +206,9 @@ export function TaskList({
 	const { items, fields, search } = all;
 	const groupedByProject = query.group === "project";
 	const newButton = newTask ? (
-		<button
-			className="ccb-list-btn ccb-list-new"
+		<Button
+			icon="plus"
+			className="ccb-list-new"
 			onClick={() =>
 				new NewTaskModal(
 					services.app,
@@ -217,9 +218,8 @@ export function TaskList({
 				).open()
 			}
 		>
-			<Icon name="plus" />
 			New task
-		</button>
+		</Button>
 	) : null;
 	const list = (
 		<ListView

@@ -1,5 +1,5 @@
-import { type ReactNode, useMemo, useState } from "react";
-import { Icon, ShowMore } from "obsidian-ui-kit";
+import { type ComponentProps, useMemo, useState } from "react";
+import { Button, Icon, IconButton, Section, ShowMore } from "obsidian-ui-kit";
 import { useApp, useServices, useTaskNotes, useTaskPanel } from "../contexts";
 import { useSettings } from "../hooks/useSettings";
 import type { TaskSnapshot } from "../../tasks/TaskNoteService";
@@ -11,29 +11,11 @@ import { TaskListRow } from "./TaskLists";
 import { ProjectIcon } from "./ProjectChip";
 import { NewTaskModal } from "../../obsidian/newTaskModal";
 
-function Section({
-	title,
-	icon,
-	count,
-	children,
-	extra,
-}: {
-	title: string;
-	icon: string;
-	count?: number;
-	children: ReactNode;
-	extra?: ReactNode;
-}) {
+function ListSection({ children, ...head }: Omit<ComponentProps<typeof Section>, "collapsible">) {
 	return (
-		<section className="ccb-home-section">
-			<div className="ccb-home-section-head">
-				<Icon name={icon} />
-				<span className="ccb-home-section-title">{title}</span>
-				{count != null && <span className="ccb-list-group-count">{count}</span>}
-				{extra && <span className="ccb-home-section-extra">{extra}</span>}
-			</div>
+		<Section {...head}>
 			<div className="ccb-list is-compact">{children}</div>
-		</section>
+		</Section>
 	);
 }
 
@@ -65,27 +47,23 @@ function SuggestionRow({ snap }: { snap: TaskSnapshot }) {
 						{project.basename}
 					</span>
 				)}
-				<span
-					className="clickable-icon ccb-home-act"
-					aria-label="Edit"
+				<IconButton
+					icon="pencil"
+					label="Edit"
 					onClick={() => panel.show(snap.id)}
-				>
-					<Icon name="pencil" />
-				</span>
-				<span
-					className="clickable-icon ccb-home-act is-accept"
-					aria-label="Save as a to-do"
+				/>
+				<IconButton
+					icon="check"
+					label="Save as a to-do"
+					tone="accept"
 					onClick={accept}
-				>
-					<Icon name="check" />
-				</span>
-				<span
-					className="clickable-icon ccb-home-act is-discard"
-					aria-label="Discard"
+				/>
+				<IconButton
+					icon="x"
+					label="Discard"
+					tone="discard"
 					onClick={() => void discard()}
-				>
-					<Icon name="x" />
-				</span>
+				/>
 			</span>
 		</div>
 	);
@@ -155,92 +133,77 @@ export function Home({
 					{data.suggestions.length} to review
 				</div>
 				<div className="ccb-home-actions">
-					<button
-						className="mod-cta ccb-list-btn"
-						onClick={() => new NewTaskModal(app, services, {}, "New task").open()}
-					>
-						<Icon name="plus" />
+					<Button kind="primary" icon="plus" onClick={() => new NewTaskModal(app, services, {}, "New task").open()}>
 						New task
-					</button>
-					<button className="ccb-list-btn" onClick={openTasks}>
-						<Icon name="list-checks" />
+					</Button>
+					<Button icon="list-checks" onClick={openTasks}>
 						Tasks
-					</button>
-					<button className="ccb-list-btn" onClick={openProjects}>
-						<Icon name="folder-kanban" />
+					</Button>
+					<Button icon="folder-kanban" onClick={openProjects}>
 						Projects
-					</button>
-					<button className="ccb-list-btn" onClick={openReview}>
-						<Icon name="calendar-range" />
+					</Button>
+					<Button icon="calendar-range" onClick={openReview}>
 						Weekly review
-					</button>
-					<button
-						className="ccb-list-btn"
-						onClick={() =>
+					</Button>
+					<Button icon="calendar-days" onClick={() =>
 							(
 								app as unknown as {
 									commands: { executeCommandById(id: string): void };
 								}
 							).commands.executeCommandById("daily-notes")
-						}
-					>
-						<Icon name="calendar-days" />
+						}>
 						Today's note
-					</button>
-					<button
-						className="ccb-list-btn"
-						onClick={() =>
+					</Button>
+					<Button icon="search" onClick={() =>
 							(
 								app as unknown as {
 									commands: { executeCommandById(id: string): void };
 								}
 							).commands.executeCommandById("switcher:open")
-						}
-					>
-						<Icon name="search" />
+						}>
 						Go to file
-					</button>
+					</Button>
 				</div>
 			</div>
 
 			{data.suggestions.length > 0 && (
-				<Section title="Suggestions to review" icon="sparkles" count={data.suggestions.length}>
+				<ListSection title="Suggestions to review" icon="sparkles" count={data.suggestions.length}>
 					{data.suggestions.map((t) => (
 						<SuggestionRow key={t.file.path} snap={t} />
 					))}
-				</Section>
+				</ListSection>
 			)}
 
-			<Section title="In progress" icon="loader" count={data.doing.length}>
+			<ListSection title="In progress" icon="loader" count={data.doing.length}>
 				<ShowMore
 					items={data.doing}
 					limit={10}
 					empty="Nothing in progress."
 					render={(t) => <TaskListRow key={t.file.path} snap={t} showProject />}
 				/>
-			</Section>
+			</ListSection>
 
-			<Section title="Today" icon="calendar" count={data.todayList.length}>
+			<ListSection title="Today" icon="calendar" count={data.todayList.length}>
 				<ShowMore
 					items={data.todayList}
 					limit={12}
 					empty="Nothing scheduled or due today."
 					render={(t) => <TaskListRow key={t.file.path} snap={t} showProject />}
 				/>
-			</Section>
+			</ListSection>
 
 			{data.review.length > 0 && (
-				<Section title="Waiting in review" icon="git-pull-request" count={data.review.length}>
+				<ListSection title="Waiting in review" icon="git-pull-request" count={data.review.length}>
 					<ShowMore
 						items={data.review}
 						limit={6}
 						empty=""
 						render={(t) => <TaskListRow key={t.file.path} snap={t} showProject />}
 					/>
-				</Section>
+				</ListSection>
 			)}
 
-			<Section
+			<ListSection
 				title="Next best tasks"
 				icon="trending-up"
 				count={data.ranked.length}
@@ -274,7 +237,7 @@ export function Home({
 						</div>
 					)}
 				/>
-			</Section>
+			</ListSection>
 		</div>
 	);
 }

@@ -1,6 +1,6 @@
 import { type ReactNode, useMemo, useState } from "react";
 import type { TFile } from "obsidian";
-import { formatDay, Icon } from "obsidian-ui-kit";
+import { formatDay, Icon, IconButton, Section } from "obsidian-ui-kit";
 import { useApp, useTaskNotes } from "../contexts";
 import { useSettings } from "../hooks/useSettings";
 import type { TaskSnapshot } from "../../tasks/TaskNoteService";
@@ -21,11 +21,9 @@ function startOfWeek(d: Date): Date {
 }
 
 function Block({
-	title,
-	icon,
 	hint,
-	count,
 	children,
+	...head
 }: {
 	title: string;
 	icon: string;
@@ -33,17 +31,10 @@ function Block({
 	count: number;
 	children: ReactNode;
 }) {
-	const [open, setOpen] = useState(true);
 	return (
-		<section className="ccb-home-section">
-			<div className="ccb-home-section-head" onClick={() => setOpen(!open)}>
-				<Icon name={icon} />
-				<span className="ccb-home-section-title">{title}</span>
-				<span className="ccb-list-group-count">{count}</span>
-				<span className="ccb-home-section-extra ccb-task-muted">{hint}</span>
-			</div>
-			{open && <div className="ccb-list is-compact">{children}</div>}
-		</section>
+		<Section {...head} collapsible extra={<span className="ccb-task-muted">{hint}</span>}>
+			<div className="ccb-list is-compact">{children}</div>
+		</Section>
 	);
 }
 
@@ -53,20 +44,17 @@ function StaleRow({ snap }: { snap: TaskSnapshot }) {
 		<div className="ccb-review-stale">
 			<TaskListRow snap={snap} showProject />
 			<span className="ccb-review-actions">
-				<span
-					className="clickable-icon ccb-home-act"
-					aria-label="Move to Someday"
+				<IconButton
+					icon="archive"
+					label="Move to Someday"
 					onClick={() => void tasks.setStatusChar(snap.id, "s")}
-				>
-					<Icon name="archive" />
-				</span>
-				<span
-					className="clickable-icon ccb-home-act is-discard"
-					aria-label="Drop (cancel)"
+				/>
+				<IconButton
+					icon="x"
+					label="Drop (cancel)"
+					tone="discard"
 					onClick={() => void tasks.setStatusChar(snap.id, "-")}
-				>
-					<Icon name="x" />
-				</span>
+				/>
 			</span>
 		</div>
 	);

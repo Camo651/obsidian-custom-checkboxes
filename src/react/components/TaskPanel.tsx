@@ -1,13 +1,12 @@
 import {
 	type MouseEvent as ReactMouseEvent,
-	type ReactNode,
 	useEffect,
 	useRef,
 	useState,
 	useSyncExternalStore,
 } from "react";
 import { type Component, MarkdownRenderer, Notice, TFile } from "obsidian";
-import { ConfirmDialog, FieldList, formatDay, Icon, isPast, LabeledField, useAutoGrow } from "obsidian-ui-kit";
+import { Button, ConfirmDialog, EditableTitle, FieldList, formatDay, IconButton, InlineNote, isPast, LabeledField, SectionHead, SidePanel, TextButton, useAutoGrow } from "obsidian-ui-kit";
 import {
 	useApp,
 	useMenuService,
@@ -185,41 +184,6 @@ export function TaskStatusIcon({ snap }: { snap: TaskSnapshot }) {
 	return <StatusIcon char={char} onPick={(c) => void tasks.setTaskChar(snap, c)} />;
 }
 
-function ReasonField({
-	value,
-	placeholder,
-	onCommit,
-}: {
-	value: string;
-	placeholder: string;
-	onCommit: (next: string) => void;
-}) {
-	const [draft, setDraft] = useState(value);
-	const ref = useRef<HTMLTextAreaElement | null>(null);
-	useEffect(() => setDraft(value), [value]);
-	useAutoGrow(ref, [draft]);
-	return (
-		<textarea
-			ref={ref}
-			className="ccb-task-reason"
-			rows={1}
-			value={draft}
-			placeholder={placeholder}
-			onChange={(e) => setDraft(e.target.value)}
-			onBlur={() => {
-				const next = draft.trim();
-				if (next !== value) onCommit(next);
-			}}
-			onKeyDown={(e) => {
-				if (e.key === "Enter" && !e.shiftKey) {
-					e.preventDefault();
-					(e.target as HTMLTextAreaElement).blur();
-				}
-			}}
-		/>
-	);
-}
-
 export function RenderedText({
 	markdown,
 	path,
@@ -262,50 +226,11 @@ export function TitleField({
 	component: Component;
 	onCommit: (next: string) => void;
 }) {
-	const [editing, setEditing] = useState(false);
-	const [draft, setDraft] = useState(value);
-	const ref = useRef<HTMLTextAreaElement | null>(null);
-	useEffect(() => setDraft(value), [value]);
-	useAutoGrow(ref, [draft, editing]);
-	if (!editing) {
-		return (
-			<RenderedText
-				markdown={value}
-				path={path}
-				component={component}
-				className="ccb-task-title ccb-task-title-view"
-				onClick={(e) => {
-					if ((e.target as Element).closest("a")) return;
-					setEditing(true);
-				}}
-			/>
-		);
-	}
-	const commit = () => {
-		setEditing(false);
-		const next = draft.replace(/\s*\n\s*/g, " ").trim();
-		if (next && next !== value) onCommit(next);
-		else setDraft(value);
-	};
 	return (
-		<textarea
-			ref={ref}
-			className="ccb-task-title"
-			rows={1}
-			autoFocus
-			value={draft}
-			onChange={(e) => setDraft(e.target.value)}
-			onBlur={commit}
-			onKeyDown={(e) => {
-				if (e.key === "Enter") {
-					e.preventDefault();
-					(e.target as HTMLTextAreaElement).blur();
-				}
-				if (e.key === "Escape") {
-					setDraft(value);
-					setEditing(false);
-				}
-			}}
+		<EditableTitle
+			value={value}
+			onCommit={onCommit}
+			render={(props) => <RenderedText markdown={value} path={path} component={component} {...props} />}
 		/>
 	);
 }
@@ -483,21 +408,6 @@ function TaskRow({
 	);
 }
 
-export function SectionHead({
-	title,
-	children,
-}: {
-	title: string;
-	children?: ReactNode;
-}) {
-	return (
-		<div className="ccb-task-section-head">
-			<span>{title}</span>
-			{children}
-		</div>
-	);
-}
-
 export function TaskDetails({
 	snap,
 	component,
@@ -587,13 +497,12 @@ export function TaskDetails({
 						) : (
 							<span className="ccb-task-muted">Doesn't repeat</span>
 						)}
-						<button
-							className="clickable-icon ccb-edit-btn"
-							aria-label="Change how this repeats"
+						<IconButton
+							icon="pencil"
+							label="Change how this repeats"
+							tone="quiet"
 							onClick={editRepeat}
-						>
-							<Icon name="pencil" />
-						</button>
+						/>
 					</span>
 				</LabeledField>
 				{series ? (
@@ -619,7 +528,7 @@ export function TaskDetails({
 							onChange={(d) => void tasks.setField(id, "notBefore", d)}
 						/>
 						{(notBefore || asString(fm.notBeforeReason)) && (
-							<ReasonField
+							<InlineNote
 								value={asString(fm.notBeforeReason)}
 								placeholder="Why? What's it waiting on?"
 								onCommit={(r) =>
@@ -644,7 +553,7 @@ export function TaskDetails({
 							}}
 						/>
 						{(completeBy || asString(fm.completeByReason)) && (
-							<ReasonField
+							<InlineNote
 								value={asString(fm.completeByReason)}
 								placeholder="What happens if it slips?"
 								onCommit={(r) =>
@@ -676,9 +585,10 @@ export function TaskDetails({
 						) : (
 							<span className="ccb-task-muted">No project</span>
 						)}
-						<button
-							className="clickable-icon ccb-edit-btn"
-							aria-label="Change project"
+						<IconButton
+							icon="pencil"
+							label="Change project"
+							tone="quiet"
 							onClick={() =>
 								new ProjectPickerModal(
 									app,
@@ -688,9 +598,7 @@ export function TaskDetails({
 									"No project",
 								).open()
 							}
-						>
-							<Icon name="pencil" />
-						</button>
+						/>
 					</span>
 				</LabeledField>
 				<LabeledField label="Parent task" icon="corner-left-up">
@@ -703,13 +611,12 @@ export function TaskDetails({
 						) : (
 							<span className="ccb-task-muted">None</span>
 						)}
-						<button
-							className="clickable-icon ccb-edit-btn"
-							aria-label="Change parent task"
+						<IconButton
+							icon="pencil"
+							label="Change parent task"
+							tone="quiet"
 							onClick={pickParent}
-						>
-							<Icon name="pencil" />
-						</button>
+						/>
 					</span>
 				</LabeledField>
 				{asList(fm.context).length > 0 && (
@@ -770,8 +677,7 @@ export function TaskDetails({
 			)}
 
 			<SectionHead title="Blocked by">
-				<span
-					className="ccb-task-add"
+				<TextButton
 					onClick={() =>
 						new TaskPickerModal(
 							app,
@@ -784,7 +690,7 @@ export function TaskDetails({
 					}
 				>
 					+ Add
-				</span>
+				</TextButton>
 			</SectionHead>
 			<div className="ccb-task-list">
 				{blockers.length === 0 ? (
@@ -827,8 +733,7 @@ export function SubtaskList({ snap }: { snap: TaskSnapshot }) {
 	return (
 		<>
 			<SectionHead title="Subtasks">
-				<span
-					className="ccb-task-add"
+				<TextButton
 					onClick={() =>
 						new TaskPickerModal(
 							app,
@@ -840,7 +745,7 @@ export function SubtaskList({ snap }: { snap: TaskSnapshot }) {
 					}
 				>
 					+ Add
-				</span>
+				</TextButton>
 			</SectionHead>
 			<div className="ccb-task-list">
 				{subtasks.length === 0 ? (
@@ -875,16 +780,39 @@ function TaskView({
 	const char = tasks.charOf(fm);
 
 	return (
-		<div className="ccb-task-panel">
-			<div className="ccb-task-header">
-				<StatusIcon char={char} onPick={(c) => void tasks.setStatusChar(id, c)} large />
-				<TitleField
-					value={asString(fm.title) || snap.file.basename}
-					path={path}
-					component={component}
-					onCommit={(t) => void tasks.setTitle(id, t)}
-				/>
-			</div>
+		<SidePanel
+			header={
+				<>
+					<StatusIcon char={char} onPick={(c) => void tasks.setStatusChar(id, c)} large />
+					<TitleField
+						value={asString(fm.title) || snap.file.basename}
+						path={path}
+						component={component}
+						onCommit={(t) => void tasks.setTitle(id, t)}
+					/>
+				</>
+			}
+			actions={
+				<Button
+					kind="danger"
+					onClick={() =>
+						new ConfirmDialog(
+							app,
+							"Delete task?",
+							`"${plainTitle(asString(fm.title) || snap.file.basename)}" will be moved to the trash. Lines that showed it become plain checkboxes.`,
+							"Delete",
+							() => {
+								void tasks.deleteTask(id).then((ok) => {
+									if (ok && panel.getCurrent()?.id === id) panel.set(null);
+								});
+							},
+						).open()
+					}
+				>
+					Delete task
+				</Button>
+			}
+		>
 			<TaskDetails snap={snap} component={component} />
 			<SubtaskList snap={snap} />
 			<SectionHead title="Notes">
@@ -902,27 +830,7 @@ function TaskView({
 				empty="No notes yet. Click to write some."
 			/>
 			<SidebarTimeline file={snap.file} component={component} />
-			<div className="ccb-task-actions">
-				<button
-					className="mod-warning ccb-task-delete"
-					onClick={() =>
-						new ConfirmDialog(
-							app,
-							"Delete task?",
-							`"${plainTitle(asString(fm.title) || snap.file.basename)}" will be moved to the trash. Lines that showed it become plain checkboxes.`,
-							"Delete",
-							() => {
-								void tasks.deleteTask(id).then((ok) => {
-									if (ok && panel.getCurrent()?.id === id) panel.set(null);
-								});
-							},
-						).open()
-					}
-				>
-					Delete task
-				</button>
-			</div>
-		</div>
+		</SidePanel>
 	);
 }
 
@@ -935,7 +843,7 @@ export function TaskPanel({ component }: TaskPanelProps) {
 
 	if (!target) {
 		return (
-			<div className="ccb-task-panel ccb-task-placeholder">
+			<div className="ccb-panel ccb-task-placeholder">
 				Click a task's text to see its details here.
 			</div>
 		);
@@ -943,7 +851,7 @@ export function TaskPanel({ component }: TaskPanelProps) {
 	const snap = tasks.getTask(target.id);
 	if (!snap) {
 		return (
-			<div className="ccb-task-panel ccb-task-placeholder">
+			<div className="ccb-panel ccb-task-placeholder">
 				No task note found for this task yet.
 			</div>
 		);
