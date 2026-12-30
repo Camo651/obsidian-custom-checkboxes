@@ -35,6 +35,10 @@ const context = await esbuild.context({
   logLevel: "info",
   sourcemap: prod ? false : "inline",
   treeShaking: true,
+  minify: prod,
+  define: {
+    "process.env.NODE_ENV": JSON.stringify(prod ? "production" : "development"),
+  },
   outfile: "main.js",
 });
 
