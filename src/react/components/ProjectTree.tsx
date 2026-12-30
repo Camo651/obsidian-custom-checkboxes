@@ -1,11 +1,10 @@
 import { useState } from "react";
 import type { TFile } from "obsidian";
+import { formatDayShort, Icon, NameDialog, ProgressBar, StatusPill } from "obsidian-ui-kit";
+import { projectTone } from "../../tasks/projectTone";
 import { useApp, useTaskNotes } from "../contexts";
 import { asString } from "./TaskPanel";
 import { ProjectIcon } from "./ProjectChip";
-import { Icon } from "./Props";
-import { formatDayShort } from "./DatePicker";
-import { NameModal } from "../../obsidian/pickers";
 
 const FINISHED = new Set(["done", "dropped"]);
 const STATUS_ORDER = ["active", "planned", "idea", "paused", "done", "dropped"];
@@ -50,10 +49,9 @@ export function ProjectRowBody({
 				<span className="ccb-tree-label">{file.basename}</span>
 			</span>
 			<span className="ccb-tree-stats">
-			<span className={`ccb-project-status is-${status} ccb-tree-status`}>
-				<span className="ccb-project-status-dot" />
+			<StatusPill tone={projectTone(status)} className="ccb-tree-status">
 				{label}
-			</span>
+			</StatusPill>
 			<span
 				className="ccb-tree-progress"
 				title={
@@ -62,9 +60,7 @@ export function ProjectRowBody({
 						: undefined
 				}
 			>
-				<span className="ccb-project-progress-bar">
-					<span style={{ width: `${pct}%` }} />
-				</span>
+				<ProgressBar value={pct} />
 				<span className="ccb-task-muted">
 					{stats.total ? `${stats.closed}/${stats.total}` : "No tasks"}
 				</span>
@@ -164,7 +160,7 @@ export function ProjectTree({
 		parent ? tasks.subprojects(parent) : tasks.rootProjects(),
 	);
 	const create = () =>
-		new NameModal(
+		new NameDialog(
 			app,
 			parent ? `New subproject of ${parent.basename}` : "New project",
 			"Project name",

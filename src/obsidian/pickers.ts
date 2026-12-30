@@ -1,4 +1,6 @@
-import { type App, type FuzzyMatch, FuzzySuggestModal, Modal, setIcon, TFile } from "obsidian";
+import { type App, type FuzzyMatch, FuzzySuggestModal, setIcon, TFile } from "obsidian";
+import { createStatusPill } from "obsidian-ui-kit";
+import { projectTone } from "../tasks/projectTone";
 import { fillProjectIcon } from "./projectLinks";
 import type { TaskNoteService, TaskSnapshot } from "../tasks/TaskNoteService";
 import { plainTitle } from "../tasks/taskLine";
@@ -100,9 +102,7 @@ export class ProjectPickerModal extends FuzzySuggestModal<ProjectItem> {
 		fillProjectIcon(icon, this.tasks.projectIcon(item));
 		name.setText(item.basename);
 		const status = String(this.tasks.projectFields(item).status ?? "active");
-		const pill = el.createSpan({ cls: `ccb-project-status is-${status}` });
-		pill.createSpan({ cls: "ccb-project-status-dot" });
-		pill.createSpan({ text: status[0].toUpperCase() + status.slice(1) });
+		createStatusPill(el, status[0].toUpperCase() + status.slice(1), projectTone(status));
 	}
 
 	onChooseItem(item: ProjectItem): void {
@@ -115,78 +115,5 @@ export class ProjectPickerModal extends FuzzySuggestModal<ProjectItem> {
 			return;
 		}
 		void this.tasks.createProject(item).then((file) => this.onPick(file));
-	}
-}
-
-export class NameModal extends Modal {
-	constructor(
-		app: App,
-		private heading: string,
-		private placeholder: string,
-		private onSubmit: (name: string) => void,
-	) {
-		super(app);
-	}
-
-	onOpen(): void {
-		this.titleEl.setText(this.heading);
-		const input = this.contentEl.createEl("input", {
-			type: "text",
-			cls: "ccb-name-input",
-			attr: { placeholder: this.placeholder },
-		});
-		const row = this.contentEl.createDiv({ cls: "modal-button-container" });
-		const ok = row.createEl("button", { text: "Create", cls: "mod-cta" });
-		const submit = () => {
-			const name = input.value.trim();
-			if (!name) return;
-			this.close();
-			this.onSubmit(name);
-		};
-		ok.addEventListener("click", submit);
-		input.addEventListener("keydown", (ev) => {
-			if (ev.key !== "Enter" || ev.isComposing) return;
-			ev.preventDefault();
-			ev.stopPropagation();
-			submit();
-		});
-		window.setTimeout(() => input.focus(), 0);
-	}
-
-	onClose(): void {
-		this.contentEl.empty();
-	}
-}
-
-export class ConfirmModal extends Modal {
-	constructor(
-		app: App,
-		private heading: string,
-		private message: string,
-		private confirmLabel: string,
-		private onConfirm: () => void,
-	) {
-		super(app);
-	}
-
-	onOpen(): void {
-		this.titleEl.setText(this.heading);
-		this.contentEl.createEl("p", { text: this.message });
-		const row = this.contentEl.createDiv({ cls: "modal-button-container" });
-		const ok = row.createEl("button", {
-			text: this.confirmLabel,
-			cls: "mod-warning",
-		});
-		const cancel = row.createEl("button", { text: "Cancel" });
-		ok.addEventListener("click", () => {
-			this.close();
-			this.onConfirm();
-		});
-		cancel.addEventListener("click", () => this.close());
-		window.setTimeout(() => cancel.focus(), 0);
-	}
-
-	onClose(): void {
-		this.contentEl.empty();
 	}
 }

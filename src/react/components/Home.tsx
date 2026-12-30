@@ -1,4 +1,5 @@
 import { type ReactNode, useMemo, useState } from "react";
+import { Icon, ShowMore } from "obsidian-ui-kit";
 import { useApp, useServices, useTaskNotes, useTaskPanel } from "../contexts";
 import { useSettings } from "../hooks/useSettings";
 import type { TaskSnapshot } from "../../tasks/TaskNoteService";
@@ -8,7 +9,6 @@ import { taskTitle } from "../../lists/fields";
 import { asString, useTasksVersion } from "./TaskPanel";
 import { TaskListRow } from "./TaskLists";
 import { ProjectIcon } from "./ProjectChip";
-import { Icon } from "./Props";
 import { NewTaskModal } from "../../obsidian/newTaskModal";
 
 function Section({
@@ -88,31 +88,6 @@ function SuggestionRow({ snap }: { snap: TaskSnapshot }) {
 				</span>
 			</span>
 		</div>
-	);
-}
-
-function Shown<T>({
-	items,
-	limit,
-	render,
-	empty,
-}: {
-	items: T[];
-	limit: number;
-	render: (item: T) => ReactNode;
-	empty: string;
-}) {
-	const [shown, setShown] = useState(limit);
-	if (items.length === 0) return <div className="ccb-task-empty ccb-list-empty">{empty}</div>;
-	return (
-		<>
-			{items.slice(0, shown).map(render)}
-			{items.length > shown && (
-				<div className="ccb-list-more" onClick={() => setShown(shown + limit * 2)}>
-					Show {Math.min(items.length - shown, limit * 2)} more
-				</div>
-			)}
-		</>
 	);
 }
 
@@ -237,7 +212,7 @@ export function Home({
 			)}
 
 			<Section title="In progress" icon="loader" count={data.doing.length}>
-				<Shown
+				<ShowMore
 					items={data.doing}
 					limit={10}
 					empty="Nothing in progress."
@@ -246,7 +221,7 @@ export function Home({
 			</Section>
 
 			<Section title="Today" icon="calendar" count={data.todayList.length}>
-				<Shown
+				<ShowMore
 					items={data.todayList}
 					limit={12}
 					empty="Nothing scheduled or due today."
@@ -256,7 +231,7 @@ export function Home({
 
 			{data.review.length > 0 && (
 				<Section title="Waiting in review" icon="git-pull-request" count={data.review.length}>
-					<Shown
+					<ShowMore
 						items={data.review}
 						limit={6}
 						empty=""
@@ -282,7 +257,7 @@ export function Home({
 						))}
 					</ul>
 				)}
-				<Shown
+				<ShowMore
 					items={data.ranked}
 					limit={15}
 					empty="Nothing to suggest right now."

@@ -8,9 +8,9 @@ import { isRecurring } from "../../tasks/recurrence";
 import { isoDay } from "../../lists/listQuery";
 import { activeProjects } from "../../tasks/activeProjects";
 import type { TFile } from "obsidian";
-import type { DragMenuEntry } from "./DragMenu";
 import type { TaskNoteService } from "../../tasks/TaskNoteService";
 import type { App } from "obsidian";
+import { type MenuEntry } from "obsidian-ui-kit";
 import type { CustomCheckboxesSettings as Settings } from "../../types";
 
 export function shortcutDays(): { label: string; day: string }[] {
@@ -98,7 +98,7 @@ export function taskMenuEntries({
 	snap: TaskSnapshot;
 	showPanel: () => void;
 	clearPanelIf: () => void;
-}): DragMenuEntry[] {
+}): MenuEntry[] {
 	const id = snap.id;
 	const fm = snap.frontmatter;
 	const char = tasks.charOfTask(snap);
@@ -114,7 +114,7 @@ export function taskMenuEntries({
 		current: string,
 		set: (d: string | null) => void,
 		clearLabel: string,
-	): DragMenuEntry[] => [
+	): MenuEntry[] => [
 		...days.map((d) => ({
 			key: `${key}-${d.label}`,
 			label: d.label,
@@ -137,13 +137,13 @@ export function taskMenuEntries({
 			),
 		},
 		...(current
-			? (["separator", { key: `${key}-clear`, label: clearLabel, icon: "x", run: () => set(null) }] as DragMenuEntry[])
+			? (["separator", { key: `${key}-clear`, label: clearLabel, icon: "x", run: () => set(null) }] as MenuEntry[])
 			: []),
 	];
 	const hidden = new Set<string>();
 	if (isRecurring(fm)) hidden.add("schedule");
 	if (snap.instance?.planned) hidden.add("status");
-	const entries: DragMenuEntry[] = [
+	const entries: MenuEntry[] = [
 		{
 			key: "status",
 			label: "Status",
@@ -168,12 +168,12 @@ export function taskMenuEntries({
 			icon: "folder-kanban",
 			hint: project?.basename,
 			children: [
-				...likelyProjects(tasks, project).flatMap((p, i, all): DragMenuEntry[] => {
+				...likelyProjects(tasks, project).flatMap((p, i, all): MenuEntry[] => {
 					const emoji = tasks.projectIcon(p);
-					const item: DragMenuEntry = {
+					const item: MenuEntry = {
 						key: `project-${p.path}`,
 						label: p.basename,
-						...(emoji ? { iconNode: <span className="ccb-drag-emoji">{emoji}</span> } : { icon: "folder" }),
+						...(emoji ? { iconNode: <span className="ccb-menu-emoji">{emoji}</span> } : { icon: "folder" }),
 						active: p === project,
 						run: () => void tasks.setProject(id, p),
 					};
@@ -187,7 +187,7 @@ export function taskMenuEntries({
 						new ProjectPickerModal(app, tasks, null, (p) => void tasks.setProject(id, p), "No project").open(),
 				},
 				...(project
-					? ([{ key: "project-clear", label: "Remove from project", icon: "x", run: () => void tasks.setProject(id, null) }] as DragMenuEntry[])
+					? ([{ key: "project-clear", label: "Remove from project", icon: "x", run: () => void tasks.setProject(id, null) }] as MenuEntry[])
 					: []),
 			],
 		},
@@ -210,7 +210,7 @@ export function taskMenuEntries({
 						).open(),
 				},
 				...(parent
-					? ([{ key: "parent-clear", label: "Remove parent", icon: "x", run: () => void tasks.setParentTask(id, null) }] as DragMenuEntry[])
+					? ([{ key: "parent-clear", label: "Remove parent", icon: "x", run: () => void tasks.setParentTask(id, null) }] as MenuEntry[])
 					: []),
 			],
 		},
@@ -228,7 +228,7 @@ export function taskMenuEntries({
 					run: () => void tasks.setField(id, "estimate", h),
 				})),
 				...(estimate != null
-					? (["separator", { key: "estimate-clear", label: "Clear estimate", icon: "x", run: () => void tasks.setField(id, "estimate", null) }] as DragMenuEntry[])
+					? (["separator", { key: "estimate-clear", label: "Clear estimate", icon: "x", run: () => void tasks.setField(id, "estimate", null) }] as MenuEntry[])
 					: []),
 			],
 		},

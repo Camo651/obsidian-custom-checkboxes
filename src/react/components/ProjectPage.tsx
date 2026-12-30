@@ -1,10 +1,12 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { type Component, type TFile } from "obsidian";
+import { FieldList, formatDay, Icon, isPast, LabeledField, ProgressBar, StatusPill, type TabItem, Tabs } from "obsidian-ui-kit";
+import { projectTone } from "../../tasks/projectTone";
 import { useApp, useServices, useTaskNotes, useTaskPanel } from "../contexts";
 import { NewTaskModal } from "../../obsidian/newTaskModal";
 import { useSettings, useVariantMap } from "../hooks/useSettings";
 import { CheckboxIcon } from "./CheckboxIcon";
-import { DatePicker, formatDay, isPast } from "./DatePicker";
+import { DatePicker } from "./DatePicker";
 import {
 	asString,
 	RenderedText,
@@ -12,7 +14,6 @@ import {
 	useTasksVersion,
 } from "./TaskPanel";
 import { ProjectChip, ProjectIcon } from "./ProjectChip";
-import { Icon, Prop } from "./Props";
 import { ProjectTree } from "./ProjectTree";
 import { useTaskHoldMenu } from "./TaskLists";
 import { plainTitle } from "../../tasks/taskLine";
@@ -124,7 +125,7 @@ function PageTitle({ file }: { file: TFile }) {
 	);
 }
 
-export function Tabs({
+export function ProjectTabs({
 	state,
 	taskCount,
 	tasksLabel = "Tasks",
@@ -135,24 +136,14 @@ export function Tabs({
 	tasksLabel?: string;
 	subprojectCount?: number;
 }) {
-	const tab = (id: ProjectTab, label: string, icon: string, count?: number) => (
-		<button
-			className={"ccb-project-tab" + (state.tab === id ? " is-active" : "")}
-			onClick={() => state.update({ tab: id })}
-		>
-			<Icon name={icon} />
-			<span>{label}</span>
-			{count != null && <span className="ccb-project-tab-count">{count}</span>}
-		</button>
-	);
-	return (
-		<div className="ccb-project-tabs" role="tablist">
-			{tab("overview", "Overview", "file-text")}
-			{tab("tasks", tasksLabel, "list-checks", taskCount)}
-			{subprojectCount != null &&
-				tab("subprojects", "Subprojects", "git-fork", subprojectCount)}
-		</div>
-	);
+	const tabs: TabItem<ProjectTab>[] = [
+		{ id: "overview", label: "Overview", icon: "file-text" },
+		{ id: "tasks", label: tasksLabel, icon: "list-checks", count: taskCount },
+	];
+	if (subprojectCount != null) {
+		tabs.push({ id: "subprojects", label: "Subprojects", icon: "git-fork", count: subprojectCount });
+	}
+	return <Tabs tabs={tabs} active={state.tab} onSelect={(tab) => state.update({ tab })} />;
 }
 
 function Overview({
@@ -183,10 +174,9 @@ function Overview({
 	const done = status === "done" || status === "dropped";
 
 	return (
-		<div className="ccb-project-props">
-			<Prop label="Status" icon="circle-dot">
-				<span className={`ccb-project-status is-${status}`}>
-					<span className="ccb-project-status-dot" />
+		<FieldList>
+			<LabeledField label="Status" icon="circle-dot">
+				<StatusPill tone={projectTone(status)}>
 					<select
 						className="ccb-project-status-select"
 						value={status}
@@ -200,17 +190,17 @@ function Overview({
 							</option>
 						))}
 					</select>
-				</span>
-			</Prop>
-			<Prop label="Complete by" icon="flag">
+				</StatusPill>
+			</LabeledField>
+			<LabeledField label="Complete by" icon="flag">
 				<DatePicker
 					value={completeBy}
 					placeholder="No deadline"
 					tone={completeBy && isPast(completeBy) && !done ? "warn" : "normal"}
 					onChange={(d) => set("completeBy", d)}
 				/>
-			</Prop>
-			<Prop label="Part of" icon="folder-tree">
+			</LabeledField>
+			<LabeledField label="Part of" icon="folder-tree">
 				<span className="ccb-task-inline">
 					{parent && <ProjectChip file={parent} />}
 					<span
@@ -233,8 +223,8 @@ function Overview({
 						</span>
 					)}
 				</span>
-			</Prop>
-			<Prop label="Progress" icon="chart-no-axes-column">
+			</LabeledField>
+			<LabeledField label="Progress" icon="chart-no-axes-column">
 				{all.length === 0 ? (
 					<span className="ccb-task-muted">No tasks yet</span>
 				) : (
@@ -242,26 +232,24 @@ function Overview({
 						className="ccb-project-progress"
 						onClick={() => state.update({ tab: "tasks" })}
 					>
-						<span className="ccb-project-progress-bar">
-							<span style={{ width: `${pct}%` }} />
-						</span>
+						<ProgressBar value={pct} />
 						<span className="ccb-task-muted">
 							{closed} of {all.length} closed
 						</span>
 					</span>
 				)}
-			</Prop>
+			</LabeledField>
 			{extras.map((k) => (
-				<Prop key={k} label={k} icon="text">
+				<LabeledField key={k} label={k} icon="text">
 					<RenderedText
 						markdown={asString(fm[k])}
 						path={file.path}
 						component={component}
-						className="ccb-project-prop-text"
+						className="ccb-field-text"
 					/>
-				</Prop>
+				</LabeledField>
 			))}
-			<div className="ccb-project-props-foot">
+			<div className="ccb-fields-foot">
 				<span
 					className="ccb-task-add"
 					onClick={() =>
@@ -271,7 +259,7 @@ function Overview({
 					{state.showRawProperties ? "Hide raw properties" : "Edit raw properties"}
 				</span>
 			</div>
-		</div>
+		</FieldList>
 	);
 }
 
@@ -434,7 +422,7 @@ export function ProjectPage({
 	return (
 		<div className="ccb-project-page-head">
 			<PageTitle file={file} />
-			<Tabs
+			<ProjectTabs
 				state={state}
 				taskCount={all.length}
 				subprojectCount={tasks.subprojects(file).length}

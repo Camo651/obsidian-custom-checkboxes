@@ -2,12 +2,12 @@ import {
 	type MouseEvent as ReactMouseEvent,
 	type ReactNode,
 	useEffect,
-	useLayoutEffect,
 	useRef,
 	useState,
 	useSyncExternalStore,
 } from "react";
 import { type Component, MarkdownRenderer, Notice, TFile } from "obsidian";
+import { ConfirmDialog, FieldList, formatDay, Icon, isPast, LabeledField, useAutoGrow } from "obsidian-ui-kit";
 import {
 	useApp,
 	useMenuService,
@@ -17,7 +17,7 @@ import {
 import { useSettings, useVariantMap } from "../hooks/useSettings";
 import { useCheckboxInteractions } from "../hooks/useCheckboxInteractions";
 import { CheckboxIcon } from "./CheckboxIcon";
-import { DatePicker, formatDay, isPast } from "./DatePicker";
+import { DatePicker } from "./DatePicker";
 import { EstimatePicker } from "./EstimatePicker";
 import { FocusPicker } from "./FocusPicker";
 import { readFocus } from "../../tasks/focus";
@@ -28,13 +28,8 @@ import {
 	type TaskSnapshot,
 } from "../../tasks/TaskNoteService";
 import { ProjectChip } from "./ProjectChip";
-import { Icon, Prop } from "./Props";
 import { SidebarTimeline } from "./NoteTimeline";
-import {
-	ConfirmModal,
-	ProjectPickerModal,
-	TaskPickerModal,
-} from "../../obsidian/pickers";
+import { ProjectPickerModal, TaskPickerModal } from "../../obsidian/pickers";
 import { dayLabel } from "../../history/describe";
 import { RecurrenceModal } from "../../obsidian/recurrenceModal";
 import {
@@ -202,12 +197,7 @@ function ReasonField({
 	const [draft, setDraft] = useState(value);
 	const ref = useRef<HTMLTextAreaElement | null>(null);
 	useEffect(() => setDraft(value), [value]);
-	useLayoutEffect(() => {
-		const el = ref.current;
-		if (!el) return;
-		el.style.height = "auto";
-		el.style.height = `${el.scrollHeight}px`;
-	}, [draft]);
+	useAutoGrow(ref, [draft]);
 	return (
 		<textarea
 			ref={ref}
@@ -276,12 +266,7 @@ export function TitleField({
 	const [draft, setDraft] = useState(value);
 	const ref = useRef<HTMLTextAreaElement | null>(null);
 	useEffect(() => setDraft(value), [value]);
-	useLayoutEffect(() => {
-		const el = ref.current;
-		if (!el) return;
-		el.style.height = "auto";
-		el.style.height = `${el.scrollHeight}px`;
-	}, [draft, editing]);
+	useAutoGrow(ref, [draft, editing]);
 	if (!editing) {
 		return (
 			<RenderedText
@@ -373,12 +358,7 @@ function NoteBody({
 		};
 	}, [file, version, app, tasks, component, editing, tick]);
 
-	useLayoutEffect(() => {
-		const el = area.current;
-		if (!el) return;
-		el.style.height = "auto";
-		el.style.height = `${el.scrollHeight}px`;
-	}, [draft, editing]);
+	useAutoGrow(area, [draft, editing]);
 
 	useEffect(
 		() => () => {
@@ -581,8 +561,8 @@ export function TaskDetails({
 				</div>
 			)}
 
-			<div className="ccb-project-props ccb-task-props">
-				<Prop label="Repeats" icon="repeat">
+			<FieldList stacked className="ccb-task-props">
+				<LabeledField label="Repeats" icon="repeat">
 					<span className="ccb-task-inline">
 						{series ? (
 							<span className="ccb-task-stack">
@@ -615,23 +595,23 @@ export function TaskDetails({
 							<Icon name="pencil" />
 						</button>
 					</span>
-				</Prop>
+				</LabeledField>
 				{series ? (
-					<Prop label="Next" icon="calendar">
+					<LabeledField label="Next" icon="calendar">
 						<span className={scheduled ? "" : "ccb-task-muted"}>
 							{scheduled ? formatDay(scheduled) : "Nothing coming up"}
 						</span>
-					</Prop>
+					</LabeledField>
 				) : (
-					<Prop label="Scheduled" icon="calendar">
+					<LabeledField label="Scheduled" icon="calendar">
 						<DatePicker
 							value={scheduled}
 							placeholder="Pick a day"
 							onChange={(d) => void tasks.setScheduled(id, d)}
 						/>
-					</Prop>
+					</LabeledField>
 				)}
-				<Prop label="Can't start before" icon="hourglass">
+				<LabeledField label="Can't start before" icon="hourglass">
 					<div className="ccb-task-stack">
 						<DatePicker
 							value={notBefore}
@@ -648,8 +628,8 @@ export function TaskDetails({
 							/>
 						)}
 					</div>
-				</Prop>
-				<Prop label="Complete by" icon="flag">
+				</LabeledField>
+				<LabeledField label="Complete by" icon="flag">
 					<div className="ccb-task-stack">
 						<DatePicker
 							value={completeBy}
@@ -673,21 +653,21 @@ export function TaskDetails({
 							/>
 						)}
 					</div>
-				</Prop>
-				<Prop label="Estimate" icon="timer">
+				</LabeledField>
+				<LabeledField label="Estimate" icon="timer">
 					<EstimatePicker
 						value={readEstimate(fm.estimate)}
 						placeholder="No estimate"
 						onChange={(h) => void tasks.setField(id, "estimate", h)}
 					/>
-				</Prop>
-				<Prop label="Focus" icon="brain">
+				</LabeledField>
+				<LabeledField label="Focus" icon="brain">
 					<FocusPicker
 						value={readFocus(fm.focus)}
 						onChange={(f) => void tasks.setField(id, "focus", f === "full" ? null : f)}
 					/>
-				</Prop>
-				<Prop label="Project" icon="folder-kanban">
+				</LabeledField>
+				<LabeledField label="Project" icon="folder-kanban">
 					<span className="ccb-task-inline">
 						{project ? (
 							<ProjectChip file={project} />
@@ -712,8 +692,8 @@ export function TaskDetails({
 							<Icon name="pencil" />
 						</button>
 					</span>
-				</Prop>
-				<Prop label="Parent task" icon="corner-left-up">
+				</LabeledField>
+				<LabeledField label="Parent task" icon="corner-left-up">
 					<span className="ccb-task-inline">
 						{parent ? (
 							<TaskRow
@@ -731,37 +711,37 @@ export function TaskDetails({
 							<Icon name="pencil" />
 						</button>
 					</span>
-				</Prop>
+				</LabeledField>
 				{asList(fm.context).length > 0 && (
-					<Prop label="Context" icon="history">
+					<LabeledField label="Context" icon="history">
 						<RenderedText
 							markdown={contextSummary(asList(fm.context))}
 							path={path}
 							component={component}
 							className="ccb-task-context"
 						/>
-					</Prop>
+					</LabeledField>
 				)}
 				{extras.map((k) => (
-					<Prop key={k} label={k} icon="text">
+					<LabeledField key={k} label={k} icon="text">
 						<span>{asString(fm[k])}</span>
-					</Prop>
+					</LabeledField>
 				))}
 				{fm.completedDate != null && fm.completedDate !== "" && (
-					<Prop label="Completed" icon="circle-check">
+					<LabeledField label="Completed" icon="circle-check">
 						<span className="ccb-task-muted">
 							{formatDay(asString(fm.completedDate))}
 						</span>
-					</Prop>
+					</LabeledField>
 				)}
 				{fm.dateCreated != null && (
-					<Prop label="Created" icon="clock">
+					<LabeledField label="Created" icon="clock">
 						<span className="ccb-task-muted">
 							{formatDateTime(fm.dateCreated)}
 						</span>
-					</Prop>
+					</LabeledField>
 				)}
-			</div>
+			</FieldList>
 
 			{series && series.instances.length > 0 && (
 				<>
@@ -926,7 +906,7 @@ function TaskView({
 				<button
 					className="mod-warning ccb-task-delete"
 					onClick={() =>
-						new ConfirmModal(
+						new ConfirmDialog(
 							app,
 							"Delete task?",
 							`"${plainTitle(asString(fm.title) || snap.file.basename)}" will be moved to the trash. Lines that showed it become plain checkboxes.`,

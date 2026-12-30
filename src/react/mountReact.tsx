@@ -1,12 +1,9 @@
 import type { ReactNode } from "react";
-import { flushSync } from "react-dom";
-import { createRoot, type Root } from "react-dom/client";
+import { type MountedRoot, mountRoot } from "obsidian-ui-kit";
 import { Providers } from "./Providers";
 import type { AppServices } from "./contexts";
 
-export interface MountedRoot {
-	unmount(): void;
-}
+export type { MountedRoot };
 
 /**
  * Mount a React tree into `container`, wrapped in our standard providers.
@@ -18,11 +15,5 @@ export function mountReact(
 	children: ReactNode,
 	sync = false,
 ): MountedRoot {
-	const root: Root = createRoot(container);
-	const element = <Providers services={services}>{children}</Providers>;
-	if (sync) flushSync(() => root.render(element));
-	else root.render(element);
-	return {
-		unmount: () => root.unmount(),
-	};
+	return mountRoot(container, <Providers services={services}>{children}</Providers>, sync);
 }

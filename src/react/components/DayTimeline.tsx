@@ -1,4 +1,5 @@
 import { type CSSProperties, useEffect, useMemo, useState } from "react";
+import { Icon } from "obsidian-ui-kit";
 import { useServices } from "../contexts";
 import { useSettings } from "../hooks/useSettings";
 import { isoDay } from "../../lists/listQuery";
@@ -9,7 +10,6 @@ import { dateFromNoteName } from "../../tasks/taskLine";
 import { type Block, formatClock, type LoggedSpan, parseClock, planDay, type PlanTask } from "../../timeline/plan";
 import { isOpen, plannedEnd, readWorkLog } from "../../tasks/worklog";
 import { asString, TaskStatusIcon, useTasksVersion } from "./TaskPanel";
-import { Icon } from "./Props";
 
 const PX_PER_HOUR = 60;
 const QUICK_ESTIMATES = [0.25, 0.5, 1, 2, 4];
