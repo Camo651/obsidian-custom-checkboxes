@@ -6,8 +6,12 @@ Lets the Claude app read your notes and change your tasks, as a custom connector
 
 1. Make a [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new) for the vault repo only, with **Contents: Read and write**.
 2. In NSM, create a project from this repo on `main`. NSM's GitHub App needs access to the repo.
-3. Add a domain with one **API service** at `/`.
-4. Fill in the environment:
+3. In the project's **Config > Keys**, make an API key with Read, Configure and Deploy.
+4. Point the domain's DNS record at the NSM leader.
+5. On your computer, in this repo, run `node server/nsm-deploy.mjs`. It asks for the key, the domain, the token and a password, fills in everything else, deploys, and checks the result. Run it again to change something or redeploy.
+6. In Claude, add a custom connector with the address it prints, press Connect and type the password.
+
+To do it by hand instead, add the domain with one **API service** at `/`, then set:
 
 | Variable | Value |
 | --- | --- |
@@ -16,10 +20,8 @@ Lets the Claude app read your notes and change your tasks, as a custom connector
 | `VOLUME_PATH` | the **Volume** variable |
 | `SIGN_IN_PASSWORD` | 16 or more letters and digits |
 | `VAULT_GITHUB_TOKEN` | the token from step 1 |
+| `NODE_ENV` | `production` |
 | `VAULT_REPO`, `VAULT_BRANCH`, `TZ` | as in `.env.sample` |
-
-5. Deploy, then open `https://your-domain/healthz`. It should say `{"ok":true}`.
-6. In Claude, add a custom connector with the address `https://your-domain/mcp`, press Connect and type the password.
 
 ## Good to know
 
