@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect } from "react";
+import { type CSSProperties, useEffect, useState } from "react";
 import { Notice } from "obsidian";
 import { SettingRow, Toggle } from "obsidian-ui-kit";
 import {
@@ -8,7 +8,8 @@ import {
 } from "../../types";
 import { makeId } from "../../utils";
 import { ensureEmptyVariant } from "../../state/SettingsStore";
-import { useSettingsStore } from "../contexts";
+import { loadKey, saveKey } from "../../cambot/CambotView";
+import { useApp, useSettingsStore } from "../contexts";
 import { useSettings } from "../hooks/useSettings";
 import { VariantCard } from "./VariantCard";
 import { DEFAULT_SVG_CHECK } from "../../icons";
@@ -27,6 +28,25 @@ const variantActionsStyle: CSSProperties = {
 	alignItems: "center",
 	flexWrap: "wrap",
 };
+
+/** Saved on this device as it's typed, never in the plugin's synced settings. */
+function ApiKeyField() {
+	const app = useApp();
+	const [key, setKey] = useState(() => loadKey(app));
+	return (
+		<input
+			type="password"
+			autoComplete="off"
+			placeholder="sk-ant-…"
+			aria-label="Claude API key"
+			value={key}
+			onChange={(e) => {
+				setKey(e.target.value);
+				saveKey(app, e.target.value);
+			}}
+		/>
+	);
+}
 
 /** Top-level settings view. Reads/writes through the SettingsStore so any
  *  changes here propagate to every mounted checkbox automatically. */
@@ -147,6 +167,14 @@ export function SettingsView() {
 						}))
 					}
 				/>
+			</SettingRow>
+
+			<h3>Cambot</h3>
+			<SettingRow
+				name="Claude API key"
+				desc="Lets Cambot update your tasks when you talk to it. Kept on this device only and never synced, so add it on each device. Your open tasks, and any notes it reads, are sent to Claude."
+			>
+				<ApiKeyField />
 			</SettingRow>
 
 			<h3>Task notes</h3>

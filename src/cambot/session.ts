@@ -44,7 +44,7 @@ Changing ${BIG} or more existing tasks shows the user a card to approve first. T
 	{ name: "undo_last", description: "Put back the last set of changes, when the user asks to undo.", strict: true, input_schema: obj({}) },
 ];
 
-const RULES = `You keep one person's task list up to date inside their Obsidian vault. They talk or type to you loosely, often by dictation, and you turn what they say into changes.
+const RULES = `You are Cambot. You keep one person's task list up to date inside their Obsidian vault. They talk or type to you loosely, often by dictation, and you turn what they say into changes.
 
 How to work
 - Do what they asked, then say what you did in one or two short plain sentences. The app already lists each change, so don't repeat the list.
@@ -87,7 +87,7 @@ export class Session {
 		private claude: Claude,
 		private vault: VaultTools,
 		private keep: { load(): Request[]; save(r: Request[]): void },
-		/** Called when Claude finishes or needs something, for when nobody is looking. */
+		/** Called when Cambot finishes or needs something, for when nobody is looking. */
 		private onNews: (text: string) => void,
 	) {
 		this.requests = keep.load();
@@ -150,7 +150,7 @@ export class Session {
 			["How this person works", ".bot/Memory/About Matt.md"],
 			["How the vault is laid out", ".bot/Memory/Vault conventions.md"],
 			["Their life goals", ".bot/Goals/Life goals.md"],
-			["House rules, written for another assistant", ".bot/Rules.md"],
+			["House rules, written for Cambot when it runs as a scheduled job", ".bot/Rules.md"],
 		];
 		const found = await Promise.all(notes.map(async ([label, path]) => [label, await this.vault.plain(path)] as const));
 		const background = found.filter(([, text]) => text).map(([label, text]) => `## ${label}\n\n${text}`).join("\n\n");
@@ -214,7 +214,7 @@ export class Session {
 				this.draft = text;
 			} else this.repair();
 			const why = e instanceof ClaudeError ? e.message : `Something went wrong: ${e instanceof Error ? e.message : String(e)}`;
-			if (!(e instanceof ClaudeError)) console.error("talk-to-claude", e);
+			if (!(e instanceof ClaudeError)) console.error("custom-checkboxes cambot", e);
 			this.items.push({ kind: "problem", text: replied ? `${why} What's listed above was done.` : why });
 			this.set({ at: "ready" });
 			this.onNews(why);
@@ -251,9 +251,9 @@ export class Session {
 			this.messages.push({ role: "user", content: results });
 			this.set({ at: "working", doing: "Thinking" });
 		}
-		this.items.push({ kind: "problem", text: "Claude kept going round in circles, so it stopped. What's listed above was done." });
+		this.items.push({ kind: "problem", text: "Cambot kept going round in circles, so it stopped. What's listed above was done." });
 		this.set({ at: "ready" });
-		this.onNews("Claude stopped early.");
+		this.onNews("Cambot stopped early.");
 	}
 
 	private async use(name: string, input: Record<string, unknown>): Promise<string> {
@@ -313,7 +313,7 @@ export class Session {
 		if (planned.length && all.size >= BIG) {
 			this.record(request);
 			this.set({ at: "approving", planned, off: new Set() });
-			this.onNews(`Claude wants to change ${planned.length} tasks. Is that okay?`);
+			this.onNews(`Cambot wants to change ${planned.length} tasks. Is that okay?`);
 			const [kept, said] = await new Promise<[Set<string> | null, string?]>((r) => (this.decide = (k, s) => r([k, s])));
 			this.decide = null;
 			if (run !== this.run) return "Stopped.";

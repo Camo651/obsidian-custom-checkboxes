@@ -2315,3 +2315,40 @@ body.ccb-shift .cm-line.ccb-plain-task .ccb-checkbox:hover {
   font-size: 0.95em;
   line-height: 1;
 }
+
+/* Talk to Cambot */
+.ccb-cam-view.view-content { padding: 0; }
+.ccb-cam-panel { display: flex; flex-direction: column; height: 100%; box-sizing: border-box; padding: var(--size-4-3); gap: var(--size-4-2); }
+.ccb-cam-panel.is-drawer { height: auto; min-height: 40vh; max-height: 75vh; padding: 0; }
+.ccb-cam-top { flex: none; display: flex; justify-content: space-between; align-items: center; }
+.ccb-cam-dim { color: var(--text-muted); font-size: var(--font-ui-small); }
+.ccb-cam-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--size-4-3); }
+.ccb-cam-hello { padding: var(--size-4-2) 0; }
+.ccb-cam-say { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; line-height: var(--line-height-normal); }
+.ccb-cam-say.is-me { align-self: flex-end; max-width: 88%; padding: var(--size-4-2) var(--size-4-3); border-radius: var(--radius-m); background: var(--background-modifier-hover); }
+.ccb-cam-say.is-problem { padding: var(--size-4-2) var(--size-4-3); border-radius: var(--radius-m); background: color-mix(in srgb, var(--color-red) 12%, transparent); font-size: var(--font-ui-small); }
+.ccb-cam-changes { display: flex; flex-direction: column; align-items: flex-start; gap: var(--size-4-1); padding: var(--size-4-2) var(--size-4-3); border-radius: var(--radius-m); background: var(--background-secondary-alt); }
+.ccb-cam-change { display: flex; align-items: center; gap: var(--size-4-2); width: 100%; --icon-size: var(--icon-s); }
+.ccb-cam-change > .ccb-icon { flex: none; color: var(--interactive-accent); }
+button.ccb-cam-change-text { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; height: auto; padding: var(--size-4-1) 0; background: none; box-shadow: none; text-align: start; white-space: normal; line-height: 1.35; }
+.ccb-cam-change-text strong { font-weight: var(--font-medium); }
+.ccb-cam-change-text span { color: var(--text-muted); font-size: var(--font-ui-small); overflow-wrap: anywhere; }
+.ccb-cam-change.is-undone { opacity: 0.6; }
+.ccb-cam-change.is-undone strong { text-decoration: line-through; }
+.ccb-cam-choices { display: flex; flex-direction: column; gap: var(--size-4-2); }
+.ccb-cam-choices > button { height: auto; min-height: var(--input-height); padding-block: var(--size-4-2); white-space: normal; }
+.ccb-cam-card { display: flex; flex-direction: column; gap: var(--size-4-2); padding: var(--size-4-3); border: 2px solid var(--interactive-accent); border-radius: var(--radius-m); }
+.ccb-cam-card label { display: flex; align-items: flex-start; gap: var(--size-4-2); padding: 2px 0; }
+.ccb-cam-card label > span { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.ccb-cam-foot { display: flex; justify-content: flex-end; gap: var(--size-4-2); margin-top: var(--size-4-1); }
+.ccb-cam-busy { display: flex; align-items: center; gap: var(--size-4-2); color: var(--text-muted); }
+.ccb-cam-spinner { width: 14px; height: 14px; border: 2px solid var(--background-modifier-border-hover); border-top-color: var(--interactive-accent); border-radius: 50%; animation: ccb-cam-spin 0.9s linear infinite; }
+@keyframes ccb-cam-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .ccb-cam-spinner { animation-duration: 4s; } }
+.ccb-cam-box { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: var(--size-4-2); }
+.ccb-cam-box textarea { width: 100%; box-sizing: border-box; resize: none; min-height: 60px; max-height: 40vh; padding: var(--size-4-2) var(--size-4-3); font-size: var(--font-text-size); line-height: var(--line-height-normal); }
+.ccb-cam-panel.is-empty textarea { min-height: 130px; }
+/* Before the first message the box sits right under the hint, not at the far end of an empty panel. */
+.ccb-cam-panel.is-empty .ccb-cam-log { flex: none; }
+/* Obsidian's status bar floats over the bottom right corner on a computer. */
+.ccb-cam-panel:not(.is-drawer) { padding-bottom: 40px; min-height: 260px; }

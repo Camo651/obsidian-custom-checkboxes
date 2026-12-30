@@ -1,8 +1,8 @@
 import type { App, TFile } from "obsidian";
-import { insertBeforeHistory } from "../../../src/history/log";
-import { charForStatus, isCompletedChar, normalizeBody, plainTitle, statusForChar } from "../../../src/tasks/taskLine";
-import type { TaskNoteService, TaskSnapshot } from "../../../src/tasks/TaskNoteService";
-import { WORKLOG_KEY } from "../../../src/tasks/worklog";
+import { insertBeforeHistory } from "../history/log";
+import { charForStatus, isCompletedChar, normalizeBody, plainTitle, statusForChar } from "../tasks/taskLine";
+import type { TaskNoteService, TaskSnapshot } from "../tasks/TaskNoteService";
+import { WORKLOG_KEY } from "../tasks/worklog";
 
 export const FIELDS = ["status", "title", "scheduled", "complete_by", "not_before", "project", "estimate"] as const;
 export type Field = (typeof FIELDS)[number];
@@ -57,7 +57,7 @@ export function dayName(iso: string): string {
 	return new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 }
 
-/** Everything Claude can see and do in the vault. Writes go through the task plugin's own code. */
+/** Everything Cambot can see and do in the vault. Writes go through the task plugin's own code. */
 export class VaultTools {
 	constructor(
 		private app: App,
@@ -138,7 +138,7 @@ export class VaultTools {
 	}
 
 	async readNote(name: string): Promise<string> {
-		// Obsidian doesn't index folders that start with a dot, so Cambot's notes are read as plain files.
+		// Obsidian doesn't index folders that start with a dot, so its notes are read as plain files.
 		if (/^\.bot\/[^.][^\\]*\.md$/.test(name) && !name.includes("..")) return (await this.plain(name)) ?? `No note called ${name}.`;
 		const file = await this.note(name);
 		if (!file) return `No note called ${name}.`;
@@ -154,7 +154,7 @@ export class VaultTools {
 		}
 	}
 
-	// Checking what Claude asked for, before anything is written
+	// Checking what was asked for, before anything is written
 
 	private value(id: string, field: Field): string {
 		const t = this.tasks.getTask(id);
@@ -213,16 +213,9 @@ export class VaultTools {
 
 	// Writing
 
-	/** Mark what happens inside as Claude's in each task's history. */
-	private async asClaude<T>(work: () => Promise<T>): Promise<T> {
-		const history = this.tasks.history;
-		const queue = history.queue;
-		history.queue = (file, before, after, at, meta) => queue.call(history, file, before, after, at, { ...meta, by: meta.by ?? "claude" });
-		try {
-			return await work();
-		} finally {
-			history.queue = queue;
-		}
+	/** Mark what happens inside as Cambot's in each task's history. */
+	private asCambot<T>(work: () => Promise<T>): Promise<T> {
+		return this.tasks.history.as("cambot", work);
 	}
 
 	async create(t: NewTask): Promise<Done> {
@@ -232,7 +225,7 @@ export class VaultTools {
 			const bad = this.wrong(field, value);
 			if (bad) throw new Error(`${title}: ${bad}`);
 		}
-		const id = await this.asClaude(() =>
+		const id = await this.asCambot(() =>
 			this.tasks.createTask({
 				title,
 				body: t.body,
@@ -271,7 +264,7 @@ export class VaultTools {
 			// Changing a status touches these too.
 			extra: { completedDate: t.frontmatter.completedDate ?? null, [WORKLOG_KEY]: t.frontmatter[WORKLOG_KEY] ?? null },
 		};
-		await this.asClaude(async () => {
+		await this.asCambot(async () => {
 			for (const e of edits) await this.set(p.id, e.field, e.value, occurrence);
 		});
 		return done;
@@ -313,7 +306,7 @@ export class VaultTools {
 		}
 		const changed = d.edits.filter((e) => (e.field === "status" && d.occurrence ? this.instance(d.id, d.occurrence) : this.value(d.id, e.field)) !== e.to);
 		if (changed.length) return `${d.title}: you've changed it since`;
-		await this.asClaude(async () => {
+		await this.asCambot(async () => {
 			for (const e of d.edits) {
 				await this.set(d.id, e.field, e.from, d.occurrence);
 				if (e.field === "status" && !d.occurrence) for (const [k, v] of Object.entries(d.extra)) await this.tasks.setField(d.id, k, v);

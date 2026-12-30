@@ -20,11 +20,11 @@ function Changes({ request, session, actions }: { request: Request; session: Ses
 	const left = request.done.filter((d) => !d.undone).length;
 	const undo = (only?: Done) => void session.undo(request, only).then((why) => why.forEach(actions.say));
 	return (
-		<div className="ttc-changes">
+		<div className="ccb-cam-changes">
 			{request.done.map((d, i) => (
-				<div key={i} className={`ttc-change${d.undone ? " is-undone" : ""}`}>
+				<div key={i} className={`ccb-cam-change${d.undone ? " is-undone" : ""}`}>
 					<Icon name={d.do === "create" ? "plus" : d.do === "append" ? "text" : d.edits.some((e) => e.field === "status" && e.to === "done") ? "check" : "arrow-right"} />
-					<button type="button" className="ttc-change-text" onClick={() => actions.open(d)}>
+					<button type="button" className="ccb-cam-change-text" onClick={() => actions.open(d)}>
 						<strong>{d.title}</strong>
 						<span>{d.undone ? "Undone" : d.note}</span>
 					</button>
@@ -41,13 +41,13 @@ function Changes({ request, session, actions }: { request: Request; session: Ses
 function Row({ item, session, actions }: { item: Item; session: Session; actions: Actions }) {
 	if (item.kind === "changes") return <Changes request={item.request} session={session} actions={actions} />;
 	return (
-		<div className={`ttc-say is-${item.kind}`} role={item.kind === "problem" ? "alert" : undefined}>
+		<div className={`ccb-cam-say is-${item.kind}`} role={item.kind === "problem" ? "alert" : undefined}>
 			{item.text}
 		</div>
 	);
 }
 
-export function Panel({ session, actions, drawer }: { session: Session; actions: Actions; drawer: boolean }) {
+export function CambotPanel({ session, actions, drawer }: { session: Session; actions: Actions; drawer: boolean }) {
 	useSyncExternalStore(session.subscribe, session.getVersion);
 	const { state, items } = session;
 	const [text, setText] = useState(session.draft);
@@ -70,16 +70,16 @@ export function Panel({ session, actions, drawer }: { session: Session; actions:
 	const kept = state.at === "approving" ? state.planned.length - state.off.size : 0;
 
 	return (
-		<div className={`ttc-panel${drawer ? " is-drawer" : ""}`}>
+		<div className={`ccb-cam-panel${drawer ? " is-drawer" : ""}${items.length ? "" : " is-empty"}`}>
 			{items.length > 0 && (
-				<div className="ttc-top">
-					<span className="ttc-dim">{session.spent > 0 && `About ${Math.max(1, Math.round(session.spent * 100))}¢ so far`}</span>
+				<div className="ccb-cam-top">
+					<span className="ccb-cam-dim">{session.spent > 0 && `About ${Math.max(1, Math.round(session.spent * 100))}¢ so far`}</span>
 					<TextButton onClick={() => session.startOver()}>Start over</TextButton>
 				</div>
 			)}
-			<div className="ttc-log" aria-live="polite">
+			<div className="ccb-cam-log" aria-live="polite">
 				{items.length === 0 && (
-					<div className="ttc-dim ttc-hello">
+					<div className="ccb-cam-dim ccb-cam-hello">
 						Ramble about your day. What's done, what moved, what came up. Dictation works too.
 					</div>
 				)}
@@ -87,7 +87,7 @@ export function Panel({ session, actions, drawer }: { session: Session; actions:
 					<Row key={i} item={item} session={session} actions={actions} />
 				))}
 				{state.at === "asking" && state.choices.length > 0 && (
-					<div className="ttc-choices">
+					<div className="ccb-cam-choices">
 						{state.choices.map((c) => (
 							<Button key={c} onClick={() => void session.send(c)}>
 								{c}
@@ -96,18 +96,18 @@ export function Panel({ session, actions, drawer }: { session: Session; actions:
 					</div>
 				)}
 				{state.at === "approving" && (
-					<div className="ttc-card">
+					<div className="ccb-cam-card">
 						<strong>{heading(state.planned, kept).ask}</strong>
 						{state.planned.map((p) => (
 							<label key={p.id}>
 								<input type="checkbox" checked={!state.off.has(p.id)} onChange={() => session.toggle(p.id)} />
 								<span>
 									{p.title}
-									{heading(state.planned, kept).verb.startsWith("Change") && <span className="ttc-dim">{p.summary.replace(/Moved to/g, "Move to").replace(/Checked off/g, "Check off")}</span>}
+									{heading(state.planned, kept).verb.startsWith("Change") && <span className="ccb-cam-dim">{p.summary.replace(/Moved to/g, "Move to").replace(/Checked off/g, "Check off")}</span>}
 								</span>
 							</label>
 						))}
-						<div className="ttc-foot">
+						<div className="ccb-cam-foot">
 							<Button onClick={() => session.decline()}>Not now</Button>
 							<Button kind="primary" disabled={!kept} onClick={() => session.approve()}>
 								{heading(state.planned, kept).verb}
@@ -116,18 +116,18 @@ export function Panel({ session, actions, drawer }: { session: Session; actions:
 					</div>
 				)}
 				{state.at === "working" && (
-					<div className="ttc-busy" role="status">
-						<span className="ttc-spinner" />
+					<div className="ccb-cam-busy" role="status">
+						<span className="ccb-cam-spinner" />
 						{state.doing}…
 						<TextButton onClick={() => session.stop()}>Stop</TextButton>
 					</div>
 				)}
 				<div ref={end} />
 			</div>
-			<div className="ttc-box">
+			<div className="ccb-cam-box">
 				<textarea
 					ref={box}
-					rows={drawer && !items.length ? 5 : 2}
+					rows={items.length ? 2 : 5}
 					value={text}
 					autoFocus
 					placeholder={state.at === "approving" ? "Say yes, or what to change" : items.length ? "Say more" : "Picked up the plywood. Move the planer to Saturday…"}

@@ -1,4 +1,4 @@
-/** The few parts of Claude's Messages API this needs. Borrowed from Knowledge Tree. */
+/** The few parts of Claude's Messages API this needs. */
 const URL = "https://api.anthropic.com/v1/messages";
 export const MODEL = "claude-sonnet-5-6";
 
@@ -24,7 +24,7 @@ export type Send = (req: { url: string; headers: Record<string, string>; body: s
 export class ClaudeError extends Error {}
 
 function explain(status: number, message: string): string {
-	if (status === 401 || status === 403) return "Claude didn't accept the API key. Check it in Knowledge Tree's settings.";
+	if (status === 401 || status === 403) return "Claude didn't accept the API key. Check it in Custom Checkboxes' settings.";
 	if (status === 429) return "Claude's usage limit is reached for now. Try again in a minute, or check your spending limit.";
 	if (status >= 500) return "Claude is busy or down right now. Try again in a minute.";
 	return `Claude couldn't do that: ${message || `error ${status}`}`;
@@ -39,7 +39,7 @@ export class Claude {
 
 	async create(body: Record<string, unknown>): Promise<Reply> {
 		const key = this.key();
-		if (!key) throw new ClaudeError("There's no API key on this device yet. Add it in Knowledge Tree's settings.");
+		if (!key) throw new ClaudeError("There's no API key on this device yet. Add it in Custom Checkboxes' settings, under Cambot.");
 		for (let attempt = 0; ; attempt++) {
 			let res: { status: number; json: unknown };
 			try {

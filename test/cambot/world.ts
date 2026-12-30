@@ -1,8 +1,8 @@
-import { SettingsStore } from "../../../src/state/SettingsStore";
-import { TaskNoteService } from "../../../src/tasks/TaskNoteService";
-import { Claude, type Reply } from "../src/claude";
-import { type Request, Session } from "../src/session";
-import { today, VaultTools } from "../src/vault";
+import { SettingsStore } from "../../src/state/SettingsStore";
+import { TaskNoteService } from "../../src/tasks/TaskNoteService";
+import { Claude, type Reply } from "../../src/cambot/claude";
+import { type Request, Session } from "../../src/cambot/session";
+import { today, VaultTools } from "../../src/cambot/vault";
 import { makeApp } from "./obsidian";
 
 export const day = (n: number) => {

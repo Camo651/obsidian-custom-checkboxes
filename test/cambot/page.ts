@@ -1,7 +1,7 @@
 import "kit-stub";
 import { mountRoot } from "obsidian-ui-kit";
 import { createElement } from "react";
-import { Panel } from "../src/ui";
+import { CambotPanel as Panel } from "../../src/cambot/CambotPanel";
 import { change, day, say, use, world } from "./world";
 const w = window as any;
 w.start = (name: string, drawer: boolean) => {

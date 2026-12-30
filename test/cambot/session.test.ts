@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addLines } from "../src/vault";
+import { addLines } from "../../src/cambot/vault";
 import { change, day, result, say, use, world } from "./world";
 
 const settle = () => new Promise((r) => setTimeout(r, 20));
@@ -145,19 +145,19 @@ test("stopping while Claude waits answers every open call", async () => {
 	assert.equal(w.session.state.at, "ready");
 });
 
-test("later messages carry only what changed, and Claude's edits are marked as its own", async () => {
+test("later messages carry only what changed, and Cambot's edits are marked as its own", async () => {
 	const w = world([() => change({ update: [["t-vet", "status", "done"]] }), () => say("ok"), () => say("ok")]);
 	const by: unknown[] = [];
 	const queue = w.tasks.history.queue;
-	w.tasks.history.queue = (f, b, a, at, m) => (by.push(m.by), queue.call(w.tasks.history, f, b, a, at, m));
+	w.tasks.history.queue = (f, b, a, at, m) => (by.push((w.tasks.history as any).actor), queue.call(w.tasks.history, f, b, a, at, m));
 	await w.session.send("vet is done");
 	await w.tasks.setScheduled("t-sell", day(2));
 	await w.session.send("what else");
 	const text = w.calls[2].messages[4].content[0].text;
 	assert.match(text, /Tasks as they are now:\nt-sell/);
 	assert.doesNotMatch(text, /t-ply/);
-	assert.equal(by[0], "claude");
-	assert.equal(by[by.length - 1], undefined);
+	assert.equal(by[0], "cambot");
+	assert.equal(by[by.length - 1], "user");
 	assert.match(w.calls[0].system[0].text, /Be a good partner/);
 });
 
