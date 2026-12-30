@@ -1,4 +1,5 @@
 import { type ReactNode, useMemo, useState } from "react";
+import { Icon } from "obsidian-ui-kit";
 import {
 	type FieldDef,
 	type Filter,
@@ -11,7 +12,6 @@ import {
 	runQuery,
 	splitValues,
 } from "../../lists/listQuery";
-import { Icon } from "./Props";
 
 export const HIERARCHY = "hierarchy";
 
@@ -390,7 +390,7 @@ function Rows<T>({
 				</div>
 			))}
 			{items.length > shown && (
-				<div className="ccb-list-more" onClick={() => setShown(items.length)}>
+				<div className="ccb-more" onClick={() => setShown(items.length)}>
 					Show {items.length - shown} more
 				</div>
 			)}

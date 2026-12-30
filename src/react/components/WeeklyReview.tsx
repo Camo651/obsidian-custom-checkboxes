@@ -1,5 +1,6 @@
 import { type ReactNode, useMemo, useState } from "react";
 import type { TFile } from "obsidian";
+import { formatDay, Icon } from "obsidian-ui-kit";
 import { useApp, useTaskNotes } from "../contexts";
 import { useSettings } from "../hooks/useSettings";
 import type { TaskSnapshot } from "../../tasks/TaskNoteService";
@@ -7,8 +8,6 @@ import { isoDay } from "../../lists/listQuery";
 import { asString, useTasksVersion } from "./TaskPanel";
 import { TaskListRow } from "./TaskLists";
 import { ProjectIcon } from "./ProjectChip";
-import { Icon } from "./Props";
-import { formatDay } from "./DatePicker";
 
 const DAY = 86400000;
 const STALE_DAYS = 30;

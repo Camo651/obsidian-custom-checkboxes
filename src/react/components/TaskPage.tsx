@@ -10,7 +10,7 @@ import {
 	TitleField,
 	useTasksVersion,
 } from "./TaskPanel";
-import { type ProjectPageState, Tabs, TasksTab } from "./ProjectPage";
+import { type ProjectPageState, ProjectTabs, TasksTab } from "./ProjectPage";
 
 export function TaskPage({
 	file,
@@ -46,7 +46,7 @@ export function TaskPage({
 					onCommit={(t) => void tasks.setTitle(snap.id, t)}
 				/>
 			</div>
-			<Tabs state={state} taskCount={subtasks.length} tasksLabel="Subtasks" />
+			<ProjectTabs state={state} taskCount={subtasks.length} tasksLabel="Subtasks" />
 			{state.tab === "overview" ? (
 				<div className="ccb-task-page-details">
 					<TaskDetails snap={snap} component={component} />

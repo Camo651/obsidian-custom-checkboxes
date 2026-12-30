@@ -1,12 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { type Component, MarkdownRenderer, Notice, Scope, type TFile } from "obsidian";
+import { Icon, useAutoGrow } from "obsidian-ui-kit";
 import { buildTimeline, type TimelineComment, type TimelineEntry, type TimelineItem } from "../../history/describe";
 import { parseLog, splitNoteParts } from "../../history/log";
 import { describeRule } from "../../tasks/recurrence";
 import { charForStatus, isCompletedChar } from "../../tasks/taskLine";
 import { useApp, useTaskNotes } from "../contexts";
 import { useSettings } from "../hooks/useSettings";
-import { Icon } from "./Props";
 
 const PAGE = 20;
 const WHO: Record<string, [string, string]> = {
@@ -143,12 +143,7 @@ function CommentBox({ file, slot }: { file: TFile; slot: string }) {
 	const [text, setText] = useState(() => history.drafts.get(file.path) ?? "");
 	const [busy, setBusy] = useState(false);
 
-	useLayoutEffect(() => {
-		const el = area.current;
-		if (!el) return;
-		el.style.height = "auto";
-		el.style.height = `${el.scrollHeight + 2}px`;
-	}, [text]);
+	useAutoGrow(area, [text], 2);
 
 	useEffect(() => {
 		const el = area.current;

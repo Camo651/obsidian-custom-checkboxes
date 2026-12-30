@@ -1,12 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { TFile } from "obsidian";
+import { Icon, useAutoGrow } from "obsidian-ui-kit";
 import { useApp, useTaskNotes } from "../contexts";
 import { useVariantMap } from "../hooks/useSettings";
 import { StatusIcon } from "./TaskPanel";
 import { DatePicker } from "./DatePicker";
 import { EstimatePicker } from "./EstimatePicker";
 import { ProjectIcon } from "./ProjectChip";
-import { Icon } from "./Props";
 import { ProjectPickerModal, TaskPickerModal } from "../../obsidian/pickers";
 import {
 	createEmbeddedEditor,
@@ -55,12 +55,7 @@ function BodyEditor({
 		};
 	}, [app]);
 
-	useLayoutEffect(() => {
-		const el = area.current;
-		if (!el) return;
-		el.style.height = "auto";
-		el.style.height = `${el.scrollHeight}px`;
-	}, [text, fallback]);
+	useAutoGrow(area, [text, fallback]);
 
 	return (
 		<>
@@ -123,12 +118,7 @@ export function NewTaskForm({
 	const [busy, setBusy] = useState(false);
 	const titleRef = useRef<HTMLTextAreaElement | null>(null);
 
-	useLayoutEffect(() => {
-		const el = titleRef.current;
-		if (!el) return;
-		el.style.height = "auto";
-		el.style.height = `${el.scrollHeight}px`;
-	}, [title]);
+	useAutoGrow(titleRef, [title]);
 
 	useEffect(() => {
 		window.setTimeout(() => titleRef.current?.focus(), 0);

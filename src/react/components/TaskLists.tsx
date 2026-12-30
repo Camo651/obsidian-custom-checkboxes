@@ -1,6 +1,7 @@
 import { plainTitle } from "../../tasks/taskLine";
 import { useMemo, useState } from "react";
 import type { TFile } from "obsidian";
+import { CascadeMenu, formatDay, formatDayShort, HoldMenu, Icon, isPast, NameDialog } from "obsidian-ui-kit";
 import { useApp, useServices, useTaskNotes, useTaskPanel } from "../contexts";
 import { useSettings, useVariantMap } from "../hooks/useSettings";
 import type { TaskSnapshot } from "../../tasks/TaskNoteService";
@@ -12,17 +13,12 @@ import {
 	taskTitle,
 } from "../../lists/fields";
 import { asString, TaskStatusIcon, useTasksVersion } from "./TaskPanel";
-import { formatDay, formatDayShort, isPast } from "./DatePicker";
 import { formatEstimate, readEstimate } from "../../tasks/estimate";
 import { ProjectIcon } from "./ProjectChip";
-import { Icon } from "./Props";
 import { ListView } from "./ListView";
 import { type OpenProject, ProjectRowBody } from "./ProjectTree";
-import { NameModal } from "../../obsidian/pickers";
 import { NewTaskModal } from "../../obsidian/newTaskModal";
 import { type QuickEditAt, taskMenuEntries, useQuickEditTrigger } from "./TaskQuickEdit";
-import { CascadeMenu } from "./CascadeMenu";
-import { DragMenu } from "./DragMenu";
 
 export function useTaskHoldMenu(snap: TaskSnapshot) {
 	const app = useApp();
@@ -44,15 +40,11 @@ export function useTaskHoldMenu(snap: TaskSnapshot) {
 				if (panel.getCurrent()?.id === id) panel.set(null);
 			},
 		});
-		const Menu = at.mouse ? CascadeMenu : DragMenu;
-		menu = (
-			<Menu
-				x={at.x}
-				y={at.y}
-				dragMode={at.drag}
-				onClose={() => setAt(null)}
-				entries={entries}
-			/>
+		const props = { x: at.x, y: at.y, dragMode: at.drag, onClose: () => setAt(null), entries };
+		menu = at.mouse ? (
+			<CascadeMenu {...props} />
+		) : (
+			<HoldMenu {...props} alignAfterBack={settings.lineUpAfterFlickBack} />
 		);
 	}
 	return {
@@ -336,7 +328,7 @@ export function ProjectList({
 		[tasks, byPath],
 	);
 	const create = () =>
-		new NameModal(app, "New project", "Project name", (name) => {
+		new NameDialog(app, "New project", "Project name", (name) => {
 			void tasks.createProject(name, { parent }).then((file) => open(file, false));
 		}).open();
 	return (

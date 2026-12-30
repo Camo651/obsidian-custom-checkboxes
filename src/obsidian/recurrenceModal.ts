@@ -1,5 +1,6 @@
 import { type App, Modal, Setting } from "obsidian";
 import { Frequency, type Weekday } from "rrule";
+import { formatDay } from "obsidian-ui-kit";
 import type { RecurrenceSettings } from "../tasks/RecurrenceService";
 import {
 	DAY_CODES,
@@ -19,7 +20,6 @@ import {
 	toUtc,
 	weekdayCode,
 } from "../tasks/recurrence";
-import { formatDay } from "../react/components/DatePicker";
 
 type Freq = "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY";
 type MonthlyBy = "date" | "last" | "weekday";
