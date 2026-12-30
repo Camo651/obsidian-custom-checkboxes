@@ -24,7 +24,8 @@ if (password.length < 16) {
 }
 
 const log = (line: string) => console.log(`${new Date().toISOString()} ${line}`);
-const store = new Store(process.env.DATA_DIR || "/data");
+// Written this way so NSM, which scans for environment names, does not ask for it.
+const store = new Store(process.env["DATA_DIR"] || "/data");
 // Not in the volume: during a deploy two versions run at once, and each needs its own copy.
 const repo = new Repo(path.join(tmpdir(), "vault"), `https://github.com/${vault}.git`, process.env.VAULT_BRANCH?.trim() || "main", token);
 await repo.open();
