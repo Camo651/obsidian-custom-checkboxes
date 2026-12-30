@@ -1,0 +1,24 @@
+{
+  "name": "cambot-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc -p .",
+    "test": "node build.mjs test"
+  },
+  "dependencies": {
+    "@codemirror/state": "6.5.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "express": "^5.1.0",
+    "rrule": "^2.8.1",
+    "yaml": "^2.9.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.28.0",
+    "typescript": "^5.9.0"
+  }
+}

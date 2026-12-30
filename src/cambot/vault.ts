@@ -106,12 +106,12 @@ export class VaultTools {
 		return this.tasks.listProjects().map((p) => `${p.basename} (${String(this.tasks.projectFields(p).status ?? "no status")})`);
 	}
 
-	findTasks(words: string, done: boolean): string[] {
+	findTasks(words: string, done: boolean, most = 60): string[] {
 		const want = words.toLowerCase().split(/\s+/).filter(Boolean);
 		return this.rows(done)
 			.map((t) => this.line(t))
 			.filter((l) => want.every((w) => l.toLowerCase().includes(w)))
-			.slice(0, 60);
+			.slice(0, most);
 	}
 
 	async findNotes(words: string): Promise<string[]> {
