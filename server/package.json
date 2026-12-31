@@ -8,8 +8,11 @@
     "test": "node build.mjs test"
   },
   "dependencies": {
+    "@better-auth/cimd": "1.7.32",
+    "@better-auth/mcp": "1.7.32",
     "@codemirror/state": "6.5.0",
     "@modelcontextprotocol/sdk": "1.32.3",
+    "better-auth": "1.7.32",
     "express": "^5.1.0",
     "rrule": "^2.8.1",
     "yaml": "^2.9.0",

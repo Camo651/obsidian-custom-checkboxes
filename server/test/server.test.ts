@@ -1,21 +1,24 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { auth, type OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { today } from "../../src/cambot/vault";
 import { makeApp } from "../src/app";
+import { CLAUDE } from "../src/auth";
 import { editFrontmatter } from "../src/obsidian";
 import { Repo } from "../src/repo";
 import { Store } from "../src/store";
 import { Cambot } from "../src/tools";
 
-const PASSWORD = "correct-horse-battery";
 const BACK = "https://claude.ai/api/mcp/auth_callback";
 const sh = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=Matt", "-c", "user.email=m@example.com", ...a], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const task = (id: string, title: string, more = "") => `---\ntaskId: ${id}\ntitle: "${title}"\nstatus: open\nscheduled:${more}\nproject: "[[Workshop]]"\nblockedBy: []\ndateCreated: 2026-12-30\ntags:\n  - task\n---\nKeep me.\n`;
@@ -128,47 +131,138 @@ test("properties that don't change stay exactly as they were", () => {
 	assert.equal(editFrontmatter(text, (f) => void (f.b = "2026-01-01")), text.replace("b:", "b: 2026-01-01"));
 });
 
-test("Claude can sign in, use the tools and stay signed in, and nobody else can", async () => {
-	const w = await world();
-	const start = (port = 0) => new Promise<{ url: string; close: () => void }>((ok) => {
-		const s = makeApp({ publicUrl: "https://cambot.example.com", password: PASSWORD, store: w.store, bot: w.bot, log: () => {} }).listen(port, "127.0.0.1", () => ok({ url: `http://127.0.0.1:${(s.address() as AddressInfo).port}`, close: () => s.close() }));
+const OWNER = 651651;
+const SECRET = "k3J8vQ2pXz9LmT4wRb7Yc1NfHs6Dg5Ae0UoKiWq";
+/** Claude's real page, as published. */
+const PAGE = { client_id: CLAUDE, client_name: "Claude", client_uri: "https://claude.ai", redirect_uris: [BACK], grant_types: ["authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:jwt-bearer"], response_types: ["code"], token_endpoint_auth_method: "none" };
+
+/** GitHub, as whoever is signed in there. Everything else goes through. */
+const github = { id: OWNER, login: "Camo651" };
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+	const url = String(input instanceof Request ? input.url : input);
+	if (url === "https://github.com/login/oauth/access_token") return Response.json({ access_token: "gho_secret_value", token_type: "bearer", scope: "" });
+	if (url === "https://api.github.com/user") return Response.json({ ...github, name: "Matt", email: null, avatar_url: "" });
+	if (url === "https://api.github.com/user/emails") return new Response("{}", { status: 404 });
+	if (/github\.com/.test(url)) throw new Error(`unexpected ${url}`);
+	// A fresh connection each time, since these tests restart the server on the same port.
+	const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+	headers.set("connection", "close");
+	return realFetch(input, { ...init, headers });
+}) as typeof fetch;
+
+async function serve(w: Awaited<ReturnType<typeof world>>, more: { ownerId?: string; port?: number; secret?: string } = {}) {
+	const http = createServer();
+	await new Promise<void>((ok) => http.listen(more.port ?? 0, "127.0.0.1", ok));
+	const url = `http://localhost:${(http.address() as AddressInfo).port}`;
+	const fetched: string[] = [];
+	const app = await makeApp({
+		publicUrl: url, secret: more.secret ?? SECRET, github: { clientId: "gh-id", clientSecret: "gh-secret" }, ownerId: more.ownerId ?? String(OWNER), dataDir: path.join(w.dir, "data"), bot: w.bot, log: () => {},
+		fetchClient: async (u) => (fetched.push(String(u)), Response.json(PAGE)),
 	});
-	const { url } = await start();
-	const form = (p: string, body: Record<string, string>) => fetch(url + p, { method: "POST", redirect: "manual", body: new URLSearchParams(body) });
+	http.on("request", app);
+	return { url, fetched, port: (http.address() as AddressInfo).port, close: () => new Promise((ok) => (http.closeAllConnections(), http.close(ok))) };
+}
 
-	const no = await fetch(`${url}/mcp`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+/** Plain HTTP, because fetch won't let itself be mistaken for a person opening a page. */
+const visit = (url: URL, body: string | undefined, headers: Record<string, string>) =>
+	new Promise<Response>((ok, no) => {
+		const req = request(url, { method: body == null ? "GET" : "POST", headers }, async (res) => {
+			const h = new Headers();
+			for (let i = 0; i < res.rawHeaders.length; i += 2) h.append(res.rawHeaders[i], res.rawHeaders[i + 1]);
+			const text = Buffer.concat(await res.toArray()).toString();
+			ok(new Response(text || null, { status: res.statusCode, headers: h }));
+		});
+		req.on("error", no);
+		req.end(body);
+	});
+
+let visitors = 0;
+/** A browser: keeps cookies, and stops at each redirect. */
+function browser(origin: string) {
+	const jar = new Map<string, string>();
+	const ip = `203.0.113.${++visitors}`;
+	return async (to: string, form?: Record<string, string>, from = origin) => {
+		const res = await visit(new URL(to, origin), form && String(new URLSearchParams(form)), { cookie: [...jar].map(([k, v]) => `${k}=${v}`).join("; "), accept: "text/html", "x-real-ip": ip, "sec-fetch-mode": "navigate", ...(form ? { origin: from, "content-type": "application/x-www-form-urlencoded" } : {}) });
+		for (const c of res.headers.getSetCookie()) {
+			const [, k, v] = /^([^=]+)=([^;]*)/.exec(c)!;
+			if (v && !/max-age=0/i.test(c)) jar.set(k, v);
+			else jar.delete(k);
+		}
+		return res;
+	};
+}
+const at = (r: Response) => r.headers.get("location")!;
+
+/** Claude, using the official client: it finds the server, names itself, and swaps codes for passes. */
+function claude(url: string) {
+	let going = "";
+	let verifier = "";
+	let saved: OAuthTokens | undefined;
+	const provider: OAuthClientProvider = {
+		redirectUrl: BACK,
+		clientMetadataUrl: CLAUDE,
+		clientMetadata: { redirect_uris: [BACK], token_endpoint_auth_method: "none" },
+		state: () => "s1",
+		clientInformation: () => ({ client_id: CLAUDE }),
+		tokens: () => saved,
+		saveTokens: (t) => void (saved = t),
+		redirectToAuthorization: (u) => void (going = u.href),
+		saveCodeVerifier: (v) => void (verifier = v),
+		codeVerifier: () => verifier,
+	};
+	return { provider, start: async () => (assert.equal(await auth(provider, { serverUrl: `${url}/mcp` }), "REDIRECT"), going), finish: (code: string) => auth(provider, { serverUrl: `${url}/mcp`, authorizationCode: code }), get tokens() { return saved; }, set tokens(t) { saved = t; } };
+}
+
+/** From Claude to GitHub and back, up to the page that asks. */
+async function toConsent(url: string, go: ReturnType<typeof browser>, start: string) {
+	const first = await go(start);
+	const login = at(first) ?? assert.fail(`${start}\n${first.status} ${await first.text()}`);
+	assert.match(login, /\/login\?/);
+	const hub = new URL(at(await go(login)));
+	assert.equal(hub.origin + hub.pathname, "https://github.com/login/oauth/authorize");
+	assert.ok(!hub.searchParams.get("scope"));
+	assert.equal(hub.searchParams.get("redirect_uri"), `${url}/auth/callback/github`);
+	return at(await go(`/auth/callback/github?code=x&state=${encodeURIComponent(hub.searchParams.get("state")!)}`));
+}
+const call = (url: string, token?: string) => fetch(`${url}/mcp`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
+const field = (html: string, name: string) => new RegExp(`name="${name}" value="([^"]*)"`).exec(html)![1].replace(/&#(\d+);/g, (_, n) => String.fromCharCode(n));
+
+test("the owner connects Claude through GitHub, uses the tools, and stays signed in", async () => {
+	const w = await world();
+	const s = await serve(w);
+	const no = await call(s.url);
 	assert.equal(no.status, 401);
-	assert.match(no.headers.get("www-authenticate")!, /resource_metadata="https:\/\/cambot\.example\.com\/\.well-known\/oauth-protected-resource\/mcp"/);
-	const about = await (await fetch(`${url}/.well-known/oauth-protected-resource/mcp`)).json();
-	assert.equal(about.resource, "https://cambot.example.com/mcp");
-	const server = await (await fetch(`${url}/.well-known/oauth-authorization-server`)).json();
-	assert.deepEqual(server.code_challenge_methods_supported, ["S256"]);
-	assert.ok(server.registration_endpoint);
+	assert.match(no.headers.get("www-authenticate")!, /resource_metadata="[^"]+\/\.well-known\/oauth-protected-resource\/mcp"/);
 
-	const register = (uri: string) => fetch(`${url}/register`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_name: "Claude", redirect_uris: [uri], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] }) });
-	assert.equal((await register("https://evil.example/cb")).status, 400);
-	const client = await (await register(BACK)).json();
+	const me = claude(s.url);
+	const go = browser(s.url);
+	const ask = await toConsent(s.url, go, await me.start());
+	assert.match(ask, /\/consent\?/);
+	const html = await (await go(ask)).text();
+	assert.match(html, /signed in as <strong>Camo651/);
+	const query = field(html, "query");
 
-	const verifier = "v".repeat(64);
-	const q = new URLSearchParams({ client_id: client.client_id, redirect_uri: BACK, response_type: "code", code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256", state: "s1", resource: "https://cambot.example.com/mcp" });
-	const page = await (await fetch(`${url}/authorize?${q}`)).text();
-	const id = /name="id" value="([^"]+)"/.exec(page)![1];
-	assert.equal((await form("/signin", { id, password: "guess" })).status, 401);
-	const back = new URL((await form("/signin", { id, password: PASSWORD })).headers.get("location")!);
+	// Another site can't press Connect for you.
+	assert.equal((await go("/consent", { query, answer: "yes" }, "https://evil.example")).status, 400);
+	const back = new URL(at(await go("/consent", { query, answer: "yes" })));
 	assert.equal(back.origin + back.pathname, BACK);
 	assert.equal(back.searchParams.get("state"), "s1");
-	const code = back.searchParams.get("code")!;
-	const swap = (v: string) => form("/token", { grant_type: "authorization_code", client_id: client.client_id, code, code_verifier: v, redirect_uri: BACK, resource: "https://cambot.example.com/mcp" });
-	assert.equal((await swap("w".repeat(64))).status, 400);
-	const got = await (await swap(verifier)).json();
-	assert.ok(got.access_token && got.refresh_token);
-	assert.equal((await swap(verifier)).status, 400);
-	assert.ok(!readFileSync(path.join(w.dir, "data/tokens.json"), "utf8").includes(got.refresh_token));
+	await me.finish(back.searchParams.get("code")!);
+	const first = me.tokens!;
+	assert.ok(first.access_token && first.refresh_token);
+	assert.deepEqual(new Set(s.fetched), new Set([CLAUDE]));
+
+	// Nothing in the file can be used to sign in, here or at GitHub.
+	const raw = readdirSync(path.join(w.dir, "data")).filter((f) => f.startsWith("auth-")).map((f) => readFileSync(path.join(w.dir, "data", f), "latin1")).join("");
+	assert.ok(raw.includes("github.invalid"));
+	for (const t of [first.refresh_token!, first.access_token, "gho_secret_value"]) assert.ok(!raw.includes(t));
 
 	// A new deploy keeps the sign-in.
-	const again = await start();
+	await s.close();
+	const s2 = await serve(w, { port: s.port });
 	const mcp = new Client({ name: "test", version: "1" });
-	await mcp.connect(new StreamableHTTPClientTransport(new URL(`${again.url}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${got.access_token}` } } }));
+	await mcp.connect(new StreamableHTTPClientTransport(new URL(`${s2.url}/mcp`), { authProvider: me.provider }));
 	const { tools } = await mcp.listTools();
 	assert.deepEqual(tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name), ["list_tasks", "find_notes", "read_note"]);
 	const said = (await mcp.callTool({ name: "list_tasks", arguments: {} })) as { content: { text: string }[] };
@@ -176,22 +270,87 @@ test("Claude can sign in, use the tools and stay signed in, and nobody else can"
 	await mcp.callTool({ name: "change_tasks", arguments: { update: [{ task: "t-ply", field: "status", value: "done" }] } });
 	assert.match(w.onHub("Tasks/Pick up plywood.md"), /status: done/);
 
-	const refreshed = await form("/token", { grant_type: "refresh_token", client_id: client.client_id, refresh_token: got.refresh_token });
-	assert.equal(refreshed.status, 200);
-	const bad = await form("/token", { grant_type: "refresh_token", client_id: client.client_id, refresh_token: got.access_token });
-	assert.equal((await bad.json()).error, "invalid_grant");
+	// Claude stays connected after the browser's own sign-in has ended.
+	new DatabaseSync(path.join(w.dir, "data", readdirSync(path.join(w.dir, "data")).find((f) => /^auth-\w+\.db$/.test(f))!)).exec('delete from "session"');
+	assert.equal(await auth(me.provider, { serverUrl: `${s2.url}/mcp` }), "AUTHORIZED");
+	assert.notEqual(me.tokens!.refresh_token, first.refresh_token);
+	assert.equal((await call(s2.url, me.tokens!.access_token)).status, 200);
+	assert.equal((await call(s2.url, me.tokens!.refresh_token)).status, 401);
+	// A code used twice was stolen by someone, so it ends that connection.
+	const latest = me.tokens!;
+	await assert.rejects(me.finish(back.searchParams.get("code")!));
+	me.tokens = latest;
+	await assert.rejects(auth({ ...me.provider, redirectToAuthorization: () => assert.fail("asked to sign in again") }, { serverUrl: `${s2.url}/mcp` }));
+	me.tokens = latest;
+	await s2.close();
+
+	// Allowing a different account shuts out passes already given.
+	const s3 = await serve(w, { port: s.port, ownerId: "999" });
+	assert.equal((await call(s3.url, me.tokens!.access_token)).status, 403);
+	await s3.close();
 });
 
-test("guessing the password gets shut out", async () => {
+test("any other GitHub account is turned away, even with the same name", async () => {
 	const w = await world();
-	const app = makeApp({ publicUrl: "https://c.example.com", password: PASSWORD, store: w.store, bot: w.bot, log: () => {} });
-	const s = app.listen(0, "127.0.0.1");
-	await new Promise((r) => s.once("listening", r));
-	const url = `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
-	const c = await (await fetch(`${url}/register`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ redirect_uris: [BACK], token_endpoint_auth_method: "none" }) })).json();
-	const page = await (await fetch(`${url}/authorize?${new URLSearchParams({ client_id: c.client_id, redirect_uri: BACK, response_type: "code", code_challenge: "x".repeat(43), code_challenge_method: "S256" })}`)).text();
-	const id = /name="id" value="([^"]+)"/.exec(page)![1];
-	const go = async (password: string) => (await fetch(`${url}/signin`, { method: "POST", redirect: "manual", body: new URLSearchParams({ id, password }) })).status;
-	for (let i = 0; i < 8; i++) assert.equal(await go(`no${i}`), 401);
-	assert.equal(await go(PASSWORD), 429);
+	const s = await serve(w);
+	github.id = 42;
+	try {
+		const go = browser(s.url);
+		const to = await toConsent(s.url, go, await claude(s.url).start());
+		assert.match(to, /\/denied\?.*error=not_allowed/);
+		const page = await go(to);
+		assert.equal(page.status, 403);
+		assert.match(await page.text(), /isn’t allowed/);
+		const db = new DatabaseSync(path.join(w.dir, "data", readdirSync(path.join(w.dir, "data")).find((f) => /^auth-\w+\.db$/.test(f))!));
+		assert.equal((db.prepare('select count(*) n from "user"').get() as { n: number }).n, 0);
+		assert.equal((db.prepare('select count(*) n from "session"').get() as { n: number }).n, 0);
+	} finally {
+		github.id = OWNER;
+		await s.close();
+	}
+});
+
+test("only Claude can connect, only to claude.ai, and there's no other way in", async () => {
+	const w = await world();
+	const s = await serve(w);
+	const go = browser(s.url);
+	const start = new URL(await claude(s.url).start());
+	const tryWith = async (k: string, v: string) => {
+		const u = new URL(start);
+		u.searchParams.set(k, v);
+		const res = await go(u.href);
+		return `${res.status} ${res.headers.get("location") ?? ""}`;
+	};
+	for (const bad of [await tryWith("client_id", "https://evil.example/client"), await tryWith("client_id", "https://claude.ai/oauth/claude-code-client-metadata"), await tryWith("redirect_uri", "https://evil.example/cb")]) assert.ok(!/\/login\?|^30\d https:\/\/evil/.test(bad), bad);
+	assert.match(await tryWith("state", "fine"), /^302 \/login\?/);
+	assert.ok(!s.fetched.some((u) => u.includes("evil")));
+	const post = (p: string, body: object) => fetch(s.url + p, { method: "POST", headers: { "Content-Type": "application/json", origin: s.url }, body: JSON.stringify(body) });
+	assert.ok((await post("/auth/oauth2/register", { redirect_uris: [BACK], token_endpoint_auth_method: "none" })).status >= 400);
+	assert.ok((await post("/auth/sign-up/email", { email: "a@b.co", password: "long-enough-1", name: "x" })).status >= 400);
+	const about = (await (await fetch(`${s.url}/.well-known/oauth-authorization-server/auth`)).json()) as Record<string, unknown>;
+	assert.equal(about.client_id_metadata_document_supported, true);
+	assert.ok((about.token_endpoint_auth_methods_supported as string[]).includes("none"));
+	assert.deepEqual(about.code_challenge_methods_supported, ["S256"]);
+	assert.equal(about.registration_endpoint, undefined);
+	await s.close();
+});
+
+test("it asks every time, and changing the secret means signing in again", async () => {
+	const w = await world();
+	const connect = async (url: string) => {
+		const me = claude(url);
+		const go = browser(url);
+		const query = field(await (await go(await toConsent(url, go, await me.start()))).text(), "query");
+		await me.finish(new URL(at(await go("/consent", { query, answer: "yes" }))).searchParams.get("code")!);
+		return me.tokens!;
+	};
+	const s = await serve(w);
+	await connect(s.url);
+	const old = await connect(s.url);
+	await s.close();
+	const s2 = await serve(w, { port: s.port, secret: `${SECRET.slice(1)}Z` });
+	const now = await connect(s2.url);
+	assert.equal((await call(s2.url, now.access_token)).status, 200);
+	assert.equal((await call(s2.url, old.access_token)).status, 401);
+	await s2.close();
 });

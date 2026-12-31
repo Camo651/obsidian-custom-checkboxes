@@ -1,146 +1,83 @@
-// Sign-in for one person. Claude registers itself, sends them here to type the password, and gets its own tokens.
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import type { Response } from "express";
-import type { OAuthRegisteredClientsStore } from "@modelcontextprotocol/sdk/server/auth/clients.js";
-import { InvalidClientMetadataError, InvalidGrantError, InvalidTargetError, InvalidTokenError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
-import type { AuthorizationParams, OAuthServerProvider } from "@modelcontextprotocol/sdk/server/auth/provider.js";
-import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
-import type { OAuthClientInformationFull, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
-import type { Store } from "./store";
+// Sign-in, all of it done by Better Auth: GitHub proves who you are, and Better Auth gives Claude its own passes.
+// Our part is the settings: one GitHub account may come in, and one app, Claude, may connect.
+import { createHash } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { cimd } from "@better-auth/cimd";
+import { fetchClientMetadataResource } from "@better-auth/cimd/node";
+import { mcp, requireMcpAuth } from "@better-auth/mcp";
+import { betterAuth, type BetterAuthOptions } from "better-auth";
+import { getMigrations } from "better-auth/db/migration";
+import { jwt } from "better-auth/plugins";
 
-/** Only the Claude apps can connect. */
-const CALLBACKS = ["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"];
-const MINUTE = 60_000;
-const ACCESS = 60 * MINUTE;
-const REFRESH = 90 * 24 * 60 * MINUTE;
-/** A replaced refresh token works a little longer, in case the reply that replaced it was lost. */
-const GRACE = MINUTE;
-const TRIES = 8;
+/** How the Claude apps name themselves. It's a page on claude.ai that only allows sending people back to claude.ai. */
+export const CLAUDE = "https://claude.ai/oauth/mcp-oauth-client-metadata";
+const DAY = 24 * 60 * 60;
 
-interface Token {
-	kind: "access" | "refresh";
-	client: string;
-	until: number;
-}
-interface Waiting {
-	client: string;
-	params: AuthorizationParams;
-	until: number;
+export interface AuthSettings {
+	publicUrl: string;
+	secret: string;
+	github: { clientId: string; clientSecret: string };
+	/** The number GitHub gives an account for good. A name can be changed, then taken by someone else. */
+	ownerId: string;
+	dataDir: string;
+	/** Tests hand over Claude's page without the internet. */
+	fetchClient?: typeof fetchClientMetadataResource;
 }
 
-const hash = (s: string) => createHash("sha256").update(s).digest("hex");
-const same = (a: string, b: string) => timingSafeEqual(Buffer.from(hash(a)), Buffer.from(hash(b)));
-
-export class Auth implements OAuthServerProvider {
-	private waiting = new Map<string, Waiting>();
-	private codes = new Map<string, Waiting>();
-	private wrong: number[] = [];
-
-	constructor(
-		private store: Store,
-		private password: string,
-		private resource: URL,
-	) {}
-
-	clientsStore: OAuthRegisteredClientsStore = {
-		getClient: (id) => (this.store.get<Record<string, OAuthClientInformationFull>>("clients") ?? {})[id],
-		registerClient: (client) => {
-			if (!client.redirect_uris.length || !client.redirect_uris.every((u) => CALLBACKS.includes(String(u)))) throw new InvalidClientMetadataError("Only Claude can connect here");
-			const full = { ...client, client_id: (client as OAuthClientInformationFull).client_id ?? randomUUID() } as OAuthClientInformationFull;
-			// Claude registers again on each new connection. Keep those in use and the newest few.
-			const used = new Set(Object.values(this.tokens()).map((t) => t.client));
-			const all = Object.entries(this.store.get<Record<string, OAuthClientInformationFull>>("clients") ?? {});
-			const kept = all.filter(([id], i) => used.has(id) || i >= all.length - 20);
-			this.store.set("clients", Object.fromEntries([...kept, [full.client_id, full]]));
-			return full;
+export async function makeAuth(o: AuthSettings) {
+	const base = new URL(o.publicUrl).origin;
+	const resource = `${base}/mcp`;
+	mkdirSync(o.dataDir, { recursive: true });
+	// The secret locks what's in the file, so a new secret starts a new one.
+	const name = createHash("sha256").update(o.secret).digest("hex").slice(0, 8);
+	const database = new DatabaseSync(path.join(o.dataDir, `auth-${name}.db`));
+	// Two versions share this file for a moment during a deploy.
+	database.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
+	const options = {
+		baseURL: base,
+		basePath: "/auth",
+		secret: o.secret,
+		database,
+		telemetry: { enabled: false },
+		socialProviders: {
+			github: {
+				...o.github,
+				// It only needs to know which account this is, so it asks GitHub for no permissions.
+				disableDefaultScope: true,
+				mapProfileToUser: (p) => ({ name: p.login, email: `${p.id}@github.invalid`, emailVerified: false }),
+			},
 		},
+		user: {
+			validateUserInfo: ({ source }) => {
+				if (source.oauth?.providerId === "github" && String(source.oauth.profile?.id) === o.ownerId) return;
+				return { error: "not_allowed" };
+			},
+		},
+		account: { accountLinking: { enabled: false }, encryptOAuthTokens: true },
+		session: { expiresIn: DAY },
+		rateLimit: { enabled: true },
+		// NSM's nginx sets this one itself, so it can't be faked.
+		advanced: { ipAddress: { ipAddressHeaders: ["x-real-ip"] } },
+		onAPIError: { errorURL: `${base}/denied` },
+		disabledPaths: ["/token"],
+		plugins: [
+			jwt({ disableSettingJwtHeader: true }),
+			mcp({ loginPage: "/login", consentPage: "/consent", resource, scopes: ["offline_access"], refreshTokenExpiresIn: 90 * DAY }),
+			cimd({ fetchClientMetadataResource: o.fetchClient ?? fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28", metadataStaleIfError: DAY, isMetadataDocumentUrlAllowed: (url) => url === CLAUDE }),
+		],
+	} satisfies BetterAuthOptions;
+	await (await getMigrations(options)).runMigrations();
+	const auth = betterAuth(options);
+
+	/** Checked on every call, so changing the allowed account shuts the old one out straight away. */
+	const isOwner = async (userId: unknown): Promise<boolean> => {
+		if (typeof userId !== "string") return false;
+		const accounts = await (await auth.$context).internalAdapter.findAccounts(userId);
+		return accounts.some((a) => a.providerId === "github" && a.accountId === o.ownerId);
 	};
-
-	private tokens(): Record<string, Token> {
-		const now = Date.now();
-		return Object.fromEntries(Object.entries(this.store.get<Record<string, Token>>("tokens") ?? {}).filter(([, t]) => t.until > now));
-	}
-
-	async authorize(client: OAuthClientInformationFull, params: AuthorizationParams, res: Response): Promise<void> {
-		this.right(params.resource);
-		const now = Date.now();
-		for (const map of [this.waiting, this.codes]) for (const [k, w] of map) if (w.until < now) map.delete(k);
-		if (this.waiting.size > 200) this.waiting.clear();
-		const id = randomBytes(24).toString("base64url");
-		this.waiting.set(id, { client: client.client_id, params, until: now + 10 * MINUTE });
-		this.page(res, id, params.redirectUri);
-	}
-
-	private page(res: Response, id: string, redirect: string, problem = "", status = 200): void {
-		res.status(status)
-			.set({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self' https://claude.ai https://claude.com" })
-			.send(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect Cambot</title>
-<style>:root{color-scheme:light dark}body{font:17px/1.5 system-ui;margin:0;min-height:100vh;display:grid;place-items:center}form{width:min(22rem,88vw);display:grid;gap:.9rem}h1{font-size:1.5rem;margin:0}p{margin:0}input,button{font:inherit;padding:.7rem .8rem;border-radius:.5rem;border:1px solid GrayText}button{background:#17635f;color:#fff;border:0;font-weight:600}.no{color:#c0392b}</style>
-<form method="post" action="/signin"><h1>Connect Cambot</h1><p>This lets Claude read your notes and change your tasks. You’ll go back to ${new URL(redirect).hostname}.</p>
-${problem ? `<p class="no" role="alert">${problem}</p>` : ""}<input type="hidden" name="id" value="${id}"><label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" autofocus required><button>Connect</button></form></html>`);
-	}
-
-	/** The password form. */
-	signIn(body: { id?: unknown; password?: unknown }, res: Response): void {
-		const id = String(body?.id ?? "");
-		const w = this.waiting.get(id);
-		const now = Date.now();
-		if (!w || w.until < now) return void res.status(400).type("text").send("This page is too old. Go back to Claude and connect again.");
-		this.wrong = this.wrong.filter((t) => now - t < 15 * MINUTE);
-		if (this.wrong.length >= TRIES) return this.page(res, id, w.params.redirectUri, "Too many tries. Wait 15 minutes.", 429);
-		if (!same(String(body.password ?? ""), this.password)) {
-			this.wrong.push(now);
-			return this.page(res, id, w.params.redirectUri, "That’s not the password.", 401);
-		}
-		this.waiting.delete(id);
-		const code = randomBytes(32).toString("base64url");
-		this.codes.set(hash(code), { ...w, until: now + 5 * MINUTE });
-		const to = new URL(w.params.redirectUri);
-		to.searchParams.set("code", code);
-		if (w.params.state !== undefined) to.searchParams.set("state", w.params.state);
-		res.redirect(302, to.href);
-	}
-
-	private right(resource?: URL): void {
-		if (resource && resource.href.replace(/\/$/, "") !== this.resource.href.replace(/\/$/, "")) throw new InvalidTargetError("That isn't this server");
-	}
-
-	async challengeForAuthorizationCode(client: OAuthClientInformationFull, code: string): Promise<string> {
-		const c = this.codes.get(hash(code));
-		if (!c || c.client !== client.client_id || c.until < Date.now()) throw new InvalidGrantError("That code isn't valid");
-		return c.params.codeChallenge;
-	}
-
-	async exchangeAuthorizationCode(client: OAuthClientInformationFull, code: string, _verifier?: string, redirect?: string, resource?: URL): Promise<OAuthTokens> {
-		await this.challengeForAuthorizationCode(client, code);
-		const c = this.codes.get(hash(code))!;
-		this.codes.delete(hash(code));
-		if (redirect !== undefined && redirect !== c.params.redirectUri) throw new InvalidGrantError("The address doesn't match");
-		this.right(resource);
-		return this.issue(client.client_id, this.tokens());
-	}
-
-	async exchangeRefreshToken(client: OAuthClientInformationFull, refresh: string, _scopes?: string[], resource?: URL): Promise<OAuthTokens> {
-		this.right(resource);
-		const all = this.tokens();
-		const old = all[hash(refresh)];
-		if (old?.kind !== "refresh" || old.client !== client.client_id) throw new InvalidGrantError("Sign in again");
-		old.until = Math.min(old.until, Date.now() + GRACE);
-		return this.issue(client.client_id, all);
-	}
-
-	private issue(client: string, all: Record<string, Token>): OAuthTokens {
-		const access = randomBytes(32).toString("base64url");
-		const refresh = randomBytes(32).toString("base64url");
-		const now = Date.now();
-		// Only fingerprints are kept, so the file can't be used to sign in.
-		this.store.set("tokens", { ...all, [hash(access)]: { kind: "access", client, until: now + ACCESS }, [hash(refresh)]: { kind: "refresh", client, until: now + REFRESH } });
-		return { access_token: access, refresh_token: refresh, token_type: "bearer", expires_in: ACCESS / 1000 };
-	}
-
-	async verifyAccessToken(token: string): Promise<AuthInfo> {
-		const t = this.tokens()[hash(token)];
-		if (t?.kind !== "access") throw new InvalidTokenError("Sign in again");
-		return { token, clientId: t.client, scopes: [], expiresAt: Math.floor(t.until / 1000), resource: this.resource };
-	}
+	const guard = (handler: (req: Request) => Promise<Response>) =>
+		requireMcpAuth(auth, async (req, claims) => ((await isOwner(claims.sub)) ? handler(req) : new Response("Not allowed", { status: 403 })), { resource });
+	return { auth, base, guard };
 }

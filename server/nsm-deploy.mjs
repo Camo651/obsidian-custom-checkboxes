@@ -2,6 +2,7 @@
 // Sets up and deploys the Cambot server through NSM's project API, then checks it.
 // Asks for what it needs. Secrets are typed hidden, sent only to NSM, and never saved or printed.
 // Run it again any time: press Enter to keep a secret that's already set.
+import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
 
@@ -66,13 +67,25 @@ try {
 	const domain = (await ask("Domain for Cambot:", { fallback: project.domains[0]?.domain ?? "" })).toLowerCase();
 	const isSet = (name) => project.env.find((e) => e.name === name)?.set;
 	const values = {};
+	const old = project.env.find((e) => e.name === "ALLOWED_GITHUB_ID")?.set;
+	const account = await ask(old ? "GitHub account allowed in, Enter to keep:" : "GitHub account allowed in:", { fallback: old ? "" : "Camo651" });
+	if (account) {
+		// The number stays with the account for good. The name doesn't.
+		const res = await fetch(`https://api.github.com/users/${encodeURIComponent(account)}`, { signal: AbortSignal.timeout(20_000) }).catch(() => null);
+		const user = res?.ok ? await res.json() : null;
+		if (!user?.id || user.type !== "User") stop(res?.status === 404 ? `There's no GitHub account called ${account}.` : "Couldn't look that account up on GitHub. Try again in a few minutes.");
+		console.log(`Only ${user.login} (GitHub account ${user.id}) will be let in.`);
+		values.ALLOWED_GITHUB_ID = String(user.id);
+	}
+	if (!isSet("AUTH_SECRET")) values.AUTH_SECRET = randomBytes(32).toString("hex");
+	if (!isSet("GITHUB_CLIENT_ID")) console.log(`\nMake a GitHub OAuth app at https://github.com/settings/applications/new\n  Homepage: https://${domain}\n  Callback: https://${domain}/auth/callback/github\nThen press "Generate a new client secret" on its page.\n`);
 	for (const [name, question] of [
 		["VAULT_GITHUB_TOKEN", "GitHub token for the vault (hidden):"],
-		["SIGN_IN_PASSWORD", "Sign-in password for Claude, 16+ letters and digits (hidden):"],
+		["GITHUB_CLIENT_ID", "OAuth app client ID:"],
+		["GITHUB_CLIENT_SECRET", "OAuth app client secret (hidden):"],
 	]) {
-		const value = await ask(isSet(name) ? `${question.slice(0, -1)}, Enter to keep:` : question, { secret: true });
+		const value = await ask(isSet(name) ? `${question.slice(0, -1)}, Enter to keep:` : question, { secret: name !== "GITHUB_CLIENT_ID" });
 		if (!value && !isSet(name)) stop(`${name} is needed.`);
-		if (name === "SIGN_IN_PASSWORD" && value && !/^[A-Za-z0-9]{16,}$/.test(value)) stop("The password needs at least 16 letters and digits, and nothing else.");
 		if (value) values[name] = value;
 	}
 
@@ -111,7 +124,7 @@ try {
 			const health = await fetch(`${site}/healthz`, { signal: AbortSignal.timeout(10_000) });
 			const locked = await fetch(`${site}/mcp`, { method: "POST", signal: AbortSignal.timeout(10_000) });
 			if (health.ok && (await health.json()).ok && locked.status === 401) {
-				console.log(`\n\nCambot is up, and locked until you sign in.\nIn Claude, add a custom connector with this address:\n\n  ${site}/mcp`);
+				console.log(`\n\nCambot is up, and locked until you sign in with GitHub.\nIn Claude, add a custom connector with this address:\n\n  ${site}/mcp`);
 				process.exit(0);
 			}
 			last = `it answered ${health.status}`;
